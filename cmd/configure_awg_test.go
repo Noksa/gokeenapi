@@ -29,6 +29,7 @@ var _ = Describe("ConfigureAwg", func() {
 		Expect(cmd.Flags().Lookup("conf-file")).NotTo(BeNil())
 		Expect(cmd.Flags().Lookup("interface-id")).NotTo(BeNil())
 		Expect(cmd.Flags().Lookup("dry-run")).NotTo(BeNil())
+		Expect(cmd.Flags().Lookup("ignore")).NotTo(BeNil())
 	})
 
 	It("should fail when conf-file is missing", func() {
@@ -80,5 +81,36 @@ PersistentKeepalive = 25`
 
 		err := cmd.RunE(cmd, []string{})
 		Expect(err).NotTo(HaveOccurred())
+	})
+
+	It("should apply update with --ignore and reject malformed conf files", func() {
+		validConf := `[Interface]
+PrivateKey = abc
+Address = 10.0.0.2/24
+MTU = 1280
+Jc = 99
+
+[Peer]
+PublicKey = gN65BkIKy1eCE9pP1wdc8ROUunkiVXrBvGAKBEKdOQI=
+Endpoint = example.com:51820
+AllowedIPs = 0.0.0.0/0
+PersistentKeepalive = 25`
+
+		tmpDir := GinkgoT().TempDir()
+		validPath := writeTempFile(tmpDir, "valid.conf", validConf)
+
+		cmd := newUpdateAwgCmd()
+		_ = cmd.Flags().Set("conf-file", validPath)
+		_ = cmd.Flags().Set("interface-id", "Wireguard0")
+		_ = cmd.Flags().Set("ignore", "MTU,DNS")
+		Expect(cmd.RunE(cmd, []string{})).To(Succeed())
+
+		invalidPath := writeTempFile(tmpDir, "invalid.conf", "[Interface]\nPrivateKey = abc\n")
+		badCmd := newUpdateAwgCmd()
+		_ = badCmd.Flags().Set("conf-file", invalidPath)
+		_ = badCmd.Flags().Set("interface-id", "Wireguard0")
+		err := badCmd.RunE(badCmd, []string{})
+		Expect(err).To(HaveOccurred())
+		Expect(err.Error()).To(ContainSubstring("missing [Peer] section"))
 	})
 })

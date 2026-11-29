@@ -1,10 +1,13 @@
 package gokeenrestapi
 
 import (
+	"encoding/base64"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 
+	"github.com/noksa/gokeenapi/pkg/gokeenrestapimodels"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 )
@@ -98,6 +101,20 @@ AllowedIPs = 0.0.0.0/0`)
 		err := AwgConf.ConfigureOrUpdateInterface("", "Wireguard0")
 		Expect(err).To(HaveOccurred())
 		Expect(err.Error()).To(Equal("conf-file flag is required"))
+	})
+
+	It("should fail when conf file is missing required sections", func() {
+		missingPeerPath := createConfFile(`[Interface]
+PrivateKey = abc
+Address = 10.0.0.2/24`)
+
+		_, err := AwgConf.PlanUpdate(missingPeerPath, "Wireguard0")
+		Expect(err).To(HaveOccurred())
+		Expect(err.Error()).To(ContainSubstring("missing [Peer] section"))
+
+		err = AwgConf.ConfigureOrUpdateInterface(missingPeerPath, "Wireguard0")
+		Expect(err).To(HaveOccurred())
+		Expect(err.Error()).To(ContainSubstring("missing [Peer] section"))
 	})
 
 	It("should work with plain WireGuard conf without ASC", func() {
@@ -221,7 +238,7 @@ PersistentKeepalive = 15`)
 		Expect(AwgConf.ConfigureOrUpdateInterface(confPath, "Wireguard0")).To(Succeed())
 	})
 
-	It("should skip update when nothing changed", func() {
+	It("imports the file even when visible fields already match", func() {
 		// Set up mock with exact same values as conf file
 		if server != nil {
 			server.Close()
@@ -265,10 +282,73 @@ Endpoint = example.com:51820
 AllowedIPs = 0.0.0.0/0
 PersistentKeepalive = 25`)
 
-		// Everything matches → no-op, no error
+		// Visible fields match. Apply still imports the file: the private key is not on the router.
+		cmds, err := AwgConf.PlanUpdate(confPath, "Wireguard0")
+		Expect(err).NotTo(HaveOccurred())
+		expectWireguardImport(cmds, "Wireguard0", confPath)
 		Expect(AwgConf.ConfigureOrUpdateInterface(confPath, "Wireguard0")).To(Succeed())
 	})
+
+	It("sends the conf file as one wireguard import", func() {
+		content := `[Interface]
+PrivateKey = cOFA+3p5IjkzIjkzIjkzIjkzIjkzIjkzIjkzIjkzIjk=
+Address = 172.20.5.67/32
+MTU = 1280
+Jc = 4
+H1 = 1769539076-2032563308
+
+[Peer]
+PublicKey = M584Bt/ET0aVidl2Uq+6g++ZAbZup8s7xFfW2H6Zylc=
+Endpoint = 193.233.101.10:64411
+AllowedIPs = 0.0.0.0/0
+PersistentKeepalive = 25
+`
+		confPath := createConfFile(content)
+		cmds, err := AwgConf.PlanUpdate(confPath, "Wireguard0")
+		Expect(err).NotTo(HaveOccurred())
+		expectWireguardImport(cmds, "Wireguard0", confPath)
+		Expect(AwgConf.ConfigureOrUpdateInterface(confPath, "Wireguard0")).To(Succeed())
+	})
+
+	It("omits ignored fields from the imported conf and from the diff", func() {
+		content := `[Interface]
+PrivateKey = cOFA+3p5IjkzIjkzIjkzIjkzIjkzIjkzIjkzIjkzIjk=
+Address = 10.0.0.2/32
+MTU = 1280
+Jc = 4
+
+[Peer]
+PublicKey = gN65BkIKy1eCE9pP1wdc8ROUunkiVXrBvGAKBEKdOQI=
+Endpoint = example.com:51820
+AllowedIPs = 0.0.0.0/0
+PersistentKeepalive = 25
+`
+		confPath := createConfFile(content)
+		cmds, err := AwgConf.PlanUpdate(confPath, "Wireguard0", "mtu")
+		Expect(err).NotTo(HaveOccurred())
+		Expect(cmds).To(HaveLen(1))
+		payload := strings.TrimPrefix(cmds[0].Parse, "interface Wireguard0 wireguard import ")
+		decoded, err := base64.StdEncoding.DecodeString(payload)
+		Expect(err).NotTo(HaveOccurred())
+		text := string(decoded)
+		Expect(strings.ToLower(text)).NotTo(ContainSubstring("mtu"))
+		Expect(text).To(ContainSubstring("10.0.0.2/32"))
+		Expect(text).To(ContainSubstring("example.com:51820"))
+
+		diff, err := AwgConf.DiffUpdate(confPath, "Wireguard0", "MTU")
+		Expect(err).NotTo(HaveOccurred())
+		Expect(diff).NotTo(ContainSubstring("MTU"))
+		Expect(diff).To(ContainSubstring("Address"))
+	})
 })
+
+func expectWireguardImport(cmds []gokeenrestapimodels.ParseRequest, interfaceID, confPath string) {
+	body, err := os.ReadFile(confPath)
+	Expect(err).NotTo(HaveOccurred())
+	Expect(cmds).To(Equal([]gokeenrestapimodels.ParseRequest{{
+		Parse: "interface " + interfaceID + " wireguard import " + base64.StdEncoding.EncodeToString(body),
+	}}))
+}
 
 var _ = Describe("AWG AddInterface", func() {
 	It("returns error on permission denied reading conf file", func() {
@@ -424,6 +504,26 @@ PersistentKeepalive = 33`)
 		Expect(diff).To(ContainSubstring("+Jc = 99"))
 	})
 
+	It("should show diff when only AWG 2.0 parameters are present in conf", func() {
+		confPath := createConf(`[Interface]
+PrivateKey = abc
+Address = 10.9.9.2/32
+S3 = 77
+I1 = 88
+
+[Peer]
+PublicKey = ySQT/OAXa6htlgpxQLhFFjrVN/qlGoyEUNTAzYM9Fzs=
+Endpoint = 148.253.214.56:1235
+AllowedIPs = 0.0.0.0/0
+PersistentKeepalive = 33`)
+
+		diff, err := AwgConf.DiffUpdate(confPath, "Wireguard0")
+		Expect(err).NotTo(HaveOccurred())
+		Expect(diff).NotTo(BeEmpty())
+		Expect(diff).To(ContainSubstring("+S3 = 77"))
+		Expect(diff).To(ContainSubstring("+I1 = 88"))
+	})
+
 	It("should not show address as changed when it matches", func() {
 		confPath := createConf(`[Interface]
 PrivateKey = abc
@@ -451,6 +551,32 @@ PersistentKeepalive = 33`)
 		Expect(err).NotTo(HaveOccurred())
 		Expect(diff).NotTo(ContainSubstring("-Address"))
 		Expect(diff).NotTo(ContainSubstring("+Address"))
+	})
+
+	It("should show diff when address changes", func() {
+		confPath := createConf(`[Interface]
+PrivateKey = abc
+Address = 172.20.5.67/32
+Jc = 3
+Jmin = 41
+Jmax = 115
+S1 = 110
+S2 = 52
+H1 = 100
+H2 = 200
+H3 = 300
+H4 = 400
+
+[Peer]
+PublicKey = ySQT/OAXa6htlgpxQLhFFjrVN/qlGoyEUNTAzYM9Fzs=
+Endpoint = 148.253.214.56:1235
+AllowedIPs = 0.0.0.0/0
+PersistentKeepalive = 33`)
+
+		diff, err := AwgConf.DiffUpdate(confPath, "Wireguard0")
+		Expect(err).NotTo(HaveOccurred())
+		Expect(diff).To(ContainSubstring("-Address = 10.9.9.2/32"))
+		Expect(diff).To(ContainSubstring("+Address = 172.20.5.67/32"))
 	})
 
 	It("should fail for non-existent interface", func() {

@@ -159,7 +159,8 @@ AllowedIPs = 0.0.0.0/0
 | `--conf-file` | ✅ | Path to a WireGuard `.conf` file. |
 | `--name` | ❌ (`add-awg` only) | Name for the new interface. Auto-generated if omitted. |
 | `--interface-id` | ✅ (`update-awg` only) | ID of the existing interface to update. |
-| `--dry-run` | ❌ (`update-awg` only) | Print a unified diff of pending changes and do not apply them. |
+| `--ignore` | ❌ (`update-awg` only) | Comma-separated conf fields to leave unchanged, case-insensitive. Example: `MTU,Address,DNS`. Those keys are removed before import. |
+| `--dry-run` | ❌ (`update-awg` only) | Print a unified diff of the visible interface fields and do not import. Ignored fields and the private key are not in the diff. Applying still sends the remaining file. |
 
 ---
 

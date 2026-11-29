@@ -25,7 +25,7 @@ Names and aliases are defined in `cmd/constants.go`. Always add both `CmdXxx` (k
 | `delete-dns-routing` | `deletednsrouting`, `ddnsr`, `deletednsroutes`, `delete-dns-routes` | Delete DNS-routing groups from config |
 | `delete-all-dns-routing` | `deletealldnsrouting`, `dadnsr` | Remove every DNS-routing group on the router; prompts unless `--force` |
 | `add-awg` | `addawg`, `aawg` | Add WireGuard/AWG VPN from a `.conf` file (`--conf-file`, optional `--name`) |
-| `update-awg` | `updateawg`, `uawg` | Update an existing AWG interface (`--conf-file`, `--interface-id`, optional `--dry-run`) |
+| `update-awg` | `updateawg`, `uawg` | Update an existing AWG interface (`--conf-file`, `--interface-id`, optional `--ignore`, `--dry-run`) |
 | `delete-known-hosts` | `deleteknownhosts`, `dkh` | Remove known host entries (regex supported) |
 | `exec` | `e` | Execute arbitrary Keenetic RCI parse commands |
 | `scheduler` | `schedule`, `sched` | Run automated scheduled tasks from a scheduler YAML |
@@ -121,7 +121,7 @@ Interface IDs are case-sensitive: `Wireguard0`, `Wireguard1`, `ISP`, `HomeNetwor
 - **DNS-routing source reconciliation**: every valid nonempty source is reconciled regardless of how much its domain count changed. Empty or unreadable sources do not remove existing router state.
 - **DNS-routing sources and safety**: normalize domains to lowercase ASCII with IDNA and IPv4 subnets to their network address; skip unsupported `regexp:`, `keyword:`, and `include:` rules; resolve relative paths in imported group files from the imported file's directory. Reject duplicate dns-proxy routes for a group, failed router GETs, and invalid source group names before reconciliation. Router-only `tls_skip_verify` does not disable certificate checks for external URL lists.
 - **Scheduler shutdown**: cancellation interrupts retry delays and waits for queue producers to stop safely.
-- **AWG**: `update-awg` supports standard WireGuard, AmneziaWG 1.0 (Jc, Jmin, Jmax, S1, S2, H1–H4), and AWG 2.0 (S3, S4, I1–I5; needs Keenetic OS 5.1+). `--dry-run` prints a unified diff and does not apply changes
+- **AWG**: `update-awg` imports the `.conf` file onto an existing interface with `interface <id> wireguard import <base64>`. Keenetic applies the private key, address, MTU, AmneziaWG 1.0 (Jc, Jmin, Jmax, S1, S2, H1–H4) and AWG 2.0 (S3, S4, I1–I5; needs Keenetic OS 5.1+). Routes, description and connection policies stay. DNS from the file is not applied. `--ignore` removes named fields, case-insensitively, before import so the router is not told a new value. `--dry-run` prints a unified diff of the visible fields and does not import; the private key is not part of that diff, and ignored fields are omitted from it
 - **Config save**: mutating RCI batches end with `system configuration save` via `Common.EnsureSaveConfigAtEnd`
 
 ## Target Use Cases
