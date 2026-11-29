@@ -2,6 +2,7 @@
 /gokeenapi.exe
 /gokeenapiw
 .idea
+.agents/
 config.yaml
 config_*.yaml
 binaries
@@ -16,4 +17,3 @@ q.log
 **/testdata/rapid/**/*.fail
 .cyber.sh
 *.test
-.agents/
