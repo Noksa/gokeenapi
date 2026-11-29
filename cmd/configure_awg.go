@@ -15,28 +15,38 @@ func newUpdateAwgCmd() *cobra.Command {
 		Use:     CmdUpdateAwg,
 		Aliases: AliasesUpdateAwg,
 		Short:   "Update existing WireGuard VPN configuration",
-		Long: `Update an existing WireGuard (AWG) connection with new configuration from a .conf file.
+		Long: `Replace an existing WireGuard (AWG) connection from a .conf file.
 
-This command updates the configuration of an existing WireGuard interface using
-a standard WireGuard configuration file. It compares current router state with
-the conf file and applies only the changes.
+The router imports the file onto the selected interface in one step. That
+includes the private key, address, MTU, obfuscation parameters and peers.
+Routes, the interface description and connection policies stay in place.
+DNS from the file is not applied.
 
 Supports standard WireGuard, AmneziaWG 1.0 (Jc, Jmin, Jmax, S1, S2, H1-H4),
-and AWG 2.0 (S3, S4, I1-I5) parameters. ASC fields are optional.
+and AWG 2.0 (S3, S4, I1-I5) parameters.
 
-Use --dry-run to preview what would be changed without applying.
+Use --dry-run to preview the visible diff without importing. The diff does
+not include the private key. Applying still sends the whole file.
+
+--ignore names fields that must stay as they are on the router. Those keys
+are removed from the file before import. Example: --ignore MTU,DNS
 
 Examples:
   # Update existing WireGuard interface
   gokeenapi update-awg --config config.yaml --conf-file /path/to/updated.conf --interface-id Wireguard0
 
+  # Keep the current MTU
+  gokeenapi update-awg --config config.yaml --conf-file /path/to/updated.conf --interface-id Wireguard0 --ignore MTU
+
   # Preview changes without applying
   gokeenapi update-awg --config config.yaml --conf-file /path/to/updated.conf --interface-id Wireguard0 --dry-run`,
 	}
 	var confFile, interfaceId string
+	var ignore []string
 	var dryRun bool
 	cmd.Flags().StringVar(&confFile, "conf-file", "", "Path to WireGuard configuration file (.conf)")
 	cmd.Flags().StringVar(&interfaceId, "interface-id", "", "ID of the existing WireGuard interface to update")
+	cmd.Flags().StringSliceVar(&ignore, "ignore", nil, "Conf fields to leave unchanged, for example MTU,Address,DNS")
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Show what would be changed without applying")
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
 		if confFile == "" {
@@ -46,19 +56,19 @@ Examples:
 			return errors.New("--interface-id flag is required")
 		}
 		if dryRun {
-			diff, err := gokeenrestapi.AwgConf.DiffUpdate(confFile, interfaceId)
+			diff, err := gokeenrestapi.AwgConf.DiffUpdate(confFile, interfaceId, ignore...)
 			if err != nil {
 				return err
 			}
 			if diff == "" {
-				gokeenlog.InfoSubStepf("Interface %v is already up to date — no changes needed", color.CyanString(interfaceId))
+				gokeenlog.InfoSubStepf("Interface %v has no visible difference. Applying would still import the file, including the private key", color.CyanString(interfaceId))
 				return nil
 			}
 			gokeenlog.Infof("Changes for %v:", color.CyanString(interfaceId))
 			printColoredDiff(diff)
 			return nil
 		}
-		return gokeenrestapi.AwgConf.ConfigureOrUpdateInterface(confFile, interfaceId)
+		return gokeenrestapi.AwgConf.ConfigureOrUpdateInterface(confFile, interfaceId, ignore...)
 	}
 	return cmd
 }

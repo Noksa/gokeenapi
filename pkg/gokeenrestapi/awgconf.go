@@ -1,6 +1,7 @@
 package gokeenrestapi
 
 import (
+	"bytes"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -86,11 +87,12 @@ type ascParams struct {
 	I5 string
 }
 
-// hasAnyASC returns true if at least one AWG 1.0 ASC parameter is present
+// hasAnyASC returns true if at least one AWG 1.0 or AWG 2.0 ASC parameter is present
 func (a *ascParams) hasAnyASC() bool {
 	return a.Jc != "" || a.Jmin != "" || a.Jmax != "" ||
 		a.S1 != "" || a.S2 != "" ||
-		a.H1 != "" || a.H2 != "" || a.H3 != "" || a.H4 != ""
+		a.H1 != "" || a.H2 != "" || a.H3 != "" || a.H4 != "" ||
+		a.hasAWG2()
 }
 
 // hasAWG2 returns true if any AWG 2.0 parameter is present
@@ -108,13 +110,13 @@ type peerParams struct {
 	PresharedKey        string
 }
 
-// parseConfFile reads and parses a WireGuard .conf file, returning ASC and peer parameters.
+// parseConfBytes parses a WireGuard .conf payload, returning ASC and peer parameters.
 // ASC parameters are optional (standard WireGuard won't have them).
-func parseConfFile(confPath string) (ascParams, peerParams, error) {
+func parseConfBytes(body []byte) (ascParams, peerParams, error) {
 	var asc ascParams
 	var peer peerParams
 
-	cfg, err := ini.Load(confPath)
+	cfg, err := ini.Load(body)
 	if err != nil {
 		return asc, peer, err
 	}
@@ -211,228 +213,12 @@ func parseConfFile(confPath string) (ascParams, peerParams, error) {
 	return asc, peer, nil
 }
 
-// ascNeedsUpdate compares parsed ASC params with current interface state
-func ascNeedsUpdate(parsed ascParams, current gokeenrestapimodels.Asc) bool {
-	if parsed.Jc != current.Jc || parsed.Jmin != current.Jmin || parsed.Jmax != current.Jmax {
-		return true
-	}
-	if parsed.S1 != current.S1 || parsed.S2 != current.S2 {
-		return true
-	}
-	if parsed.H1 != current.H1 || parsed.H2 != current.H2 || parsed.H3 != current.H3 || parsed.H4 != current.H4 {
-		return true
-	}
-	// AWG 2.0
-	if parsed.S3 != current.S3 || parsed.S4 != current.S4 {
-		return true
-	}
-	if parsed.I1 != current.I1 || parsed.I2 != current.I2 || parsed.I3 != current.I3 || parsed.I4 != current.I4 || parsed.I5 != current.I5 {
-		return true
-	}
-	return false
-}
-
-// buildASCCommand constructs the RCI command for ASC parameters.
-// Format: interface <id> wireguard asc <jc> <jmin> <jmax> <s1> <s2> <h1> <h2> <h3> <h4> [<s3> <s4> <i1> <i2> <i3> <i4> <i5>]
-// AWG 2.0 block is all-or-nothing (7 positional params); missing values default to "0".
-func buildASCCommand(interfaceId string, asc ascParams) string {
-	cmd := fmt.Sprintf("interface %v wireguard asc %v %v %v %v %v %v %v %v %v",
-		interfaceId,
-		asc.Jc, asc.Jmin, asc.Jmax,
-		asc.S1, asc.S2,
-		asc.H1, asc.H2, asc.H3, asc.H4)
-
-	// Append AWG 2.0 params if any are present — fill missing with "0"
-	if asc.hasAWG2() {
-		cmd += fmt.Sprintf(" %v %v %v %v %v %v %v",
-			defaultZero(asc.S3), defaultZero(asc.S4),
-			defaultZero(asc.I1), defaultZero(asc.I2), defaultZero(asc.I3),
-			defaultZero(asc.I4), defaultZero(asc.I5))
-	}
-
-	return cmd
-}
-
-// defaultZero returns "0" if s is empty, otherwise returns s
-func defaultZero(s string) string {
-	if s == "" {
-		return "0"
-	}
-	return s
-}
-
-// peerNeedsUpdate compares parsed peer params with current interface peer state
-func peerNeedsUpdate(parsed peerParams, currentPeers []gokeenrestapimodels.Peer) bool {
-	// Find matching peer by public key
-	var currentPeer *gokeenrestapimodels.Peer
-	for i := range currentPeers {
-		if currentPeers[i].Key == parsed.PublicKey {
-			currentPeer = &currentPeers[i]
-			break
-		}
-	}
-
-	// If peer not found in current state, it definitely needs update
-	if currentPeer == nil {
-		return true
-	}
-
-	// Compare endpoint
-	if parsed.Endpoint != "" && parsed.Endpoint != currentPeer.Endpoint.Address {
-		return true
-	}
-
-	// Compare keepalive
-	if parsed.PersistentKeepalive != currentPeer.KeepaliveInterval.Interval {
-		return true
-	}
-
-	// Compare preshared key
-	if parsed.PresharedKey != currentPeer.PresharedKey {
-		return true
-	}
-
-	// Compare allowed IPs
-	if allowedIPsChanged(parsed.AllowedIPs, currentPeer.AllowIps) {
-		return true
-	}
-
-	return false
-}
-
-// allowedIPsChanged checks if the allowed IP list from conf differs from current state
-func allowedIPsChanged(parsed []string, current []gokeenrestapimodels.AllowIps) bool {
-	if len(parsed) != len(current) {
-		return true
-	}
-
-	// Build a set of current allowed IPs as CIDR strings for comparison
-	currentSet := make(map[string]struct{}, len(current))
-	for _, allowIP := range current {
-		cidr := allowIPToCIDR(allowIP)
-		currentSet[cidr] = struct{}{}
-	}
-
-	for _, parsedCIDR := range parsed {
-		normalized := normalizeCIDR(parsedCIDR)
-		if _, exists := currentSet[normalized]; !exists {
-			return true
-		}
-	}
-
-	return false
-}
-
-// allowIPToCIDR converts a Keenetic AllowIps (address + mask) to CIDR notation
-func allowIPToCIDR(allowIP gokeenrestapimodels.AllowIps) string {
-	if allowIP.Mask == "" {
-		return allowIP.Address + "/32"
-	}
-	// Convert dotted mask to prefix length
-	mask := net.IPMask(net.ParseIP(allowIP.Mask).To4())
-	if mask == nil {
-		return allowIP.Address + "/" + allowIP.Mask
-	}
-	ones, _ := mask.Size()
-	return fmt.Sprintf("%s/%d", allowIP.Address, ones)
-}
-
-// normalizeCIDR normalizes a CIDR string (e.g., removes host bits)
-func normalizeCIDR(cidr string) string {
-	_, ipNet, err := net.ParseCIDR(cidr)
-	if err != nil {
-		return cidr
-	}
-	ones, _ := ipNet.Mask.Size()
-	return fmt.Sprintf("%s/%d", ipNet.IP.String(), ones)
-}
-
-// buildPeerCommands generates RCI commands to update peer configuration
-func buildPeerCommands(interfaceId string, parsed peerParams, currentPeers []gokeenrestapimodels.Peer) []gokeenrestapimodels.ParseRequest {
-	var commands []gokeenrestapimodels.ParseRequest
-
-	if parsed.PublicKey == "" {
-		return commands
-	}
-
-	// Find current peer state for comparison
-	var currentPeer *gokeenrestapimodels.Peer
-	for i := range currentPeers {
-		if currentPeers[i].Key == parsed.PublicKey {
-			currentPeer = &currentPeers[i]
-			break
-		}
-	}
-
-	// Update endpoint
-	if parsed.Endpoint != "" {
-		if currentPeer == nil || parsed.Endpoint != currentPeer.Endpoint.Address {
-			commands = append(commands, gokeenrestapimodels.ParseRequest{
-				Parse: fmt.Sprintf("interface %v wireguard peer %v endpoint %v",
-					interfaceId, parsed.PublicKey, parsed.Endpoint),
-			})
-		}
-	}
-
-	// Update keepalive interval
-	if currentPeer == nil || parsed.PersistentKeepalive != currentPeer.KeepaliveInterval.Interval {
-		commands = append(commands, gokeenrestapimodels.ParseRequest{
-			Parse: fmt.Sprintf("interface %v wireguard peer %v keepalive-interval %v",
-				interfaceId, parsed.PublicKey, parsed.PersistentKeepalive),
-		})
-	}
-
-	// Update preshared key
-	if parsed.PresharedKey != "" {
-		if currentPeer == nil || parsed.PresharedKey != currentPeer.PresharedKey {
-			commands = append(commands, gokeenrestapimodels.ParseRequest{
-				Parse: fmt.Sprintf("interface %v wireguard peer %v preshared-key %v",
-					interfaceId, parsed.PublicKey, parsed.PresharedKey),
-			})
-		}
-	}
-
-	// Update allowed IPs if changed
-	if len(parsed.AllowedIPs) > 0 {
-		if currentPeer == nil || allowedIPsChanged(parsed.AllowedIPs, currentPeer.AllowIps) {
-			// Remove all existing allow-ips first
-			if currentPeer != nil && len(currentPeer.AllowIps) > 0 {
-				for _, existingIP := range currentPeer.AllowIps {
-					cidr := allowIPToCIDR(existingIP)
-					commands = append(commands, gokeenrestapimodels.ParseRequest{
-						Parse: fmt.Sprintf("no interface %v wireguard peer %v allow-ips %v",
-							interfaceId, parsed.PublicKey, cidr),
-					})
-				}
-			}
-			// Add new allow-ips
-			for _, cidr := range parsed.AllowedIPs {
-				commands = append(commands, gokeenrestapimodels.ParseRequest{
-					Parse: fmt.Sprintf("interface %v wireguard peer %v allow-ips %v",
-						interfaceId, parsed.PublicKey, cidr),
-				})
-			}
-		}
-	}
-
-	return commands
-}
-
-// ConfigureOrUpdateInterface updates an existing WireGuard interface with configuration from a .conf file.
-// It compares the current interface state with the conf file and applies only the necessary changes.
-// Supports:
-//   - ASC obfuscation parameters (AWG 1.0: Jc, Jmin, Jmax, S1, S2, H1-H4) — optional
-//   - AWG 2.0 parameters (S3, S4, I1-I5) — optional, requires KeeneticOS 5.1+
-//   - Peer endpoint, allowed IPs, keepalive interval, preshared key
-func (*keeneticAwgconf) ConfigureOrUpdateInterface(confPath, interfaceId string) error {
-	commands, err := AwgConf.PlanUpdate(confPath, interfaceId)
+// ConfigureOrUpdateInterface replaces an existing WireGuard interface from a .conf file.
+// Keenetic imports the file in one step, including the private key, address, MTU, ASC and peers.
+func (*keeneticAwgconf) ConfigureOrUpdateInterface(confPath, interfaceId string, ignore ...string) error {
+	commands, err := AwgConf.PlanUpdate(confPath, interfaceId, ignore...)
 	if err != nil {
 		return err
-	}
-
-	if len(commands) == 0 {
-		gokeenlog.InfoSubStepf("Interface %v is already up to date", color.CyanString(interfaceId))
-		return nil
 	}
 
 	return gokeenspinner.WrapWithSpinner(fmt.Sprintf("Updating %v interface configuration", color.CyanString(interfaceId)), func() error {
@@ -442,10 +228,10 @@ func (*keeneticAwgconf) ConfigureOrUpdateInterface(confPath, interfaceId string)
 	})
 }
 
-// PlanUpdate compares current interface state with a .conf file and returns
-// the list of RCI commands that would be executed to bring the interface in sync.
-// Returns empty slice if nothing needs to change.
-func (*keeneticAwgconf) PlanUpdate(confPath, interfaceId string) ([]gokeenrestapimodels.ParseRequest, error) {
+// PlanUpdate returns the single router command that imports the .conf file into an existing interface.
+// KeeneticOS applies private key, address, MTU, ASC and peers from that file.
+// The command is returned even when the visible fields already match: the private key is not readable back.
+func (*keeneticAwgconf) PlanUpdate(confPath, interfaceId string, ignore ...string) ([]gokeenrestapimodels.ParseRequest, error) {
 	if confPath == "" {
 		return nil, fmt.Errorf("conf-file flag is required")
 	}
@@ -462,31 +248,23 @@ func (*keeneticAwgconf) PlanUpdate(confPath, interfaceId string) ([]gokeenrestap
 		return nil, err
 	}
 
-	asc, peer, err := parseConfFile(confPath)
+	body, err := os.ReadFile(confPath)
 	if err != nil {
 		return nil, err
 	}
-
+	body, err = stripConfFields(body, ignore)
+	if err != nil {
+		return nil, err
+	}
+	asc, _, err := parseConfBytes(body)
+	if err != nil {
+		return nil, err
+	}
 	warnIfAWG2Unsupported(asc)
 
-	interfaceDetails, err := Interface.GetInterfaceViaRciShowScInterfaces(interfaceId)
-	if err != nil {
-		return nil, err
-	}
-
-	var parseSlice []gokeenrestapimodels.ParseRequest
-
-	if asc.hasAnyASC() && ascNeedsUpdate(asc, interfaceDetails.Wireguard.Asc) {
-		parseSlice = append(parseSlice, gokeenrestapimodels.ParseRequest{
-			Parse: buildASCCommand(interfaceId, asc),
-		})
-	}
-
-	if peer.PublicKey != "" && peerNeedsUpdate(peer, interfaceDetails.Wireguard.Peer) {
-		parseSlice = append(parseSlice, buildPeerCommands(interfaceId, peer, interfaceDetails.Wireguard.Peer)...)
-	}
-
-	return parseSlice, nil
+	return []gokeenrestapimodels.ParseRequest{{
+		Parse: fmt.Sprintf("interface %s wireguard import %s", interfaceId, base64.StdEncoding.EncodeToString(body)),
+	}}, nil
 }
 
 // AddInterface creates a new WireGuard interface from a .conf file
@@ -526,7 +304,7 @@ func (*keeneticAwgconf) AddInterface(confFile string, name string) (gokeenrestap
 
 // DiffUpdate returns a unified diff string between current interface state (rendered as .conf)
 // and the new conf file (also normalized). Returns empty string if no differences.
-func (*keeneticAwgconf) DiffUpdate(confPath, interfaceId string) (string, error) {
+func (*keeneticAwgconf) DiffUpdate(confPath, interfaceId string, ignore ...string) (string, error) {
 	if confPath == "" {
 		return "", fmt.Errorf("conf-file flag is required")
 	}
@@ -542,16 +320,25 @@ func (*keeneticAwgconf) DiffUpdate(confPath, interfaceId string) (string, error)
 		return "", err
 	}
 
+	body, err := os.ReadFile(confPath)
+	if err != nil {
+		return "", err
+	}
+	body, err = stripConfFields(body, ignore)
+	if err != nil {
+		return "", err
+	}
+
 	// Parse the new conf file into structured params
-	asc, peer, err := parseConfFile(confPath)
+	asc, peer, err := parseConfBytes(body)
 	if err != nil {
 		return "", err
 	}
 
 	warnIfAWG2Unsupported(asc)
 
-	// Also get MTU from the new conf (parseConfFile doesn't extract it)
-	newMtu := extractMtuFromConf(confPath)
+	newMtu := extractInterfaceValueFrom(body, "MTU")
+	newAddress := extractInterfaceValueFrom(body, "Address")
 
 	// Get current state
 	interfaceDetails, err := Interface.GetInterfaceViaRciShowScInterfaces(interfaceId)
@@ -561,7 +348,7 @@ func (*keeneticAwgconf) DiffUpdate(confPath, interfaceId string) (string, error)
 
 	// Render both sides in canonical .conf format
 	currentConf := renderCanonicalConf(interfaceDetails)
-	newConf := renderCanonicalConfFromParams(interfaceDetails, asc, peer, newMtu)
+	newConf := renderCanonicalConfFromParams(interfaceDetails, asc, peer, newMtu, newAddress)
 
 	if currentConf == newConf {
 		return "", nil
@@ -578,9 +365,9 @@ func (*keeneticAwgconf) DiffUpdate(confPath, interfaceId string) (string, error)
 	return difflib.GetUnifiedDiffString(diff)
 }
 
-// extractMtuFromConf reads MTU from a conf file's [Interface] section
-func extractMtuFromConf(confPath string) string {
-	cfg, err := ini.Load(confPath)
+// extractInterfaceValueFrom reads one [Interface] field from conf bytes.
+func extractInterfaceValueFrom(body []byte, name string) string {
+	cfg, err := ini.Load(body)
 	if err != nil {
 		return ""
 	}
@@ -588,10 +375,53 @@ func extractMtuFromConf(confPath string) string {
 	if err != nil {
 		return ""
 	}
-	if key, err := section.GetKey("MTU"); err == nil {
+	if key, err := section.GetKey(name); err == nil {
 		return key.String()
 	}
 	return ""
+}
+
+// stripConfFields removes named keys from [Interface] and [Peer].
+// Names are case-insensitive. A comma-separated entry is split.
+// Omitted keys are not sent to the router, so an import does not overwrite them.
+func stripConfFields(body []byte, ignore []string) ([]byte, error) {
+	drop := map[string]struct{}{}
+	for _, name := range ignore {
+		for part := range strings.SplitSeq(name, ",") {
+			part = strings.TrimSpace(part)
+			if part != "" {
+				drop[strings.ToLower(part)] = struct{}{}
+			}
+		}
+	}
+	if len(drop) == 0 {
+		return body, nil
+	}
+
+	cfg, err := ini.Load(body)
+	if err != nil {
+		return nil, err
+	}
+	for _, sectionName := range []string{"Interface", "Peer"} {
+		section, err := cfg.GetSection(sectionName)
+		if err != nil {
+			continue
+		}
+		var names []string
+		for _, key := range section.Keys() {
+			if _, ok := drop[strings.ToLower(key.Name())]; ok {
+				names = append(names, key.Name())
+			}
+		}
+		for _, name := range names {
+			section.DeleteKey(name)
+		}
+	}
+	var buf bytes.Buffer
+	if _, err := cfg.WriteTo(&buf); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
 }
 
 // renderCanonicalConf renders current router state as a canonical .conf string
@@ -614,14 +444,17 @@ func renderCanonicalConf(sc gokeenrestapimodels.RciShowScInterface) string {
 	return b.String()
 }
 
-// renderCanonicalConfFromParams renders the "desired" state using parsed params,
-// but preserving address/MTU from current if not changed.
-func renderCanonicalConfFromParams(current gokeenrestapimodels.RciShowScInterface, asc ascParams, peer peerParams, mtu string) string {
+// renderCanonicalConfFromParams renders the desired state from the conf file.
+// Address and MTU stay at the current values when the file omits them.
+func renderCanonicalConfFromParams(current gokeenrestapimodels.RciShowScInterface, asc ascParams, peer peerParams, mtu, address string) string {
 	var b strings.Builder
 
 	b.WriteString("[Interface]\n")
-	// Address comes from current state (we don't change it via update-awg)
-	b.WriteString(fmt.Sprintf("Address = %s\n", addressToCIDR(current.IP.Address)))
+	effectiveAddress := addressToCIDR(current.IP.Address)
+	if address != "" {
+		effectiveAddress = address
+	}
+	b.WriteString(fmt.Sprintf("Address = %s\n", effectiveAddress))
 	// MTU: use new if specified, otherwise keep current
 	effectiveMtu := current.IP.Mtu
 	if mtu != "" {
@@ -701,6 +534,19 @@ func writeASCParamsBlock(b *strings.Builder, asc ascParams) {
 	writeNonZero(b, "I3", asc.I3)
 	writeNonZero(b, "I4", asc.I4)
 	writeNonZero(b, "I5", asc.I5)
+}
+
+// allowIPToCIDR converts a Keenetic AllowIps (address + mask) to CIDR notation.
+func allowIPToCIDR(allowIP gokeenrestapimodels.AllowIps) string {
+	if allowIP.Mask == "" {
+		return allowIP.Address + "/32"
+	}
+	mask := net.IPMask(net.ParseIP(allowIP.Mask).To4())
+	if mask == nil {
+		return allowIP.Address + "/" + allowIP.Mask
+	}
+	ones, _ := mask.Size()
+	return fmt.Sprintf("%s/%d", allowIP.Address, ones)
 }
 
 // writePeerBlock writes a peer section from current state model

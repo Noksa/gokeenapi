@@ -272,6 +272,9 @@ func (m *MockRouter) dispatchInterfaceCommand(tokens []string) gokeenrestapimode
 		if tokens[3] == "asc" {
 			return m.parseAwgConfig(interfaceID, tokens[3:])
 		}
+		if tokens[3] == "import" {
+			return m.parseWireguardImport(interfaceID, tokens[4:])
+		}
 		if tokens[3] == "peer" && len(tokens) >= 5 {
 			return m.parseWireguardPeer(interfaceID, tokens[4:])
 		}

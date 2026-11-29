@@ -504,10 +504,13 @@ Adds a new WireGuard connection from a `.conf` file.
 
 *Aliases: `updateawg`, `uawg`*
 
-Updates an existing WireGuard connection from a `.conf` file. Supports AmneziaWG (AWG 2.0) parameters.
+Replaces an existing WireGuard connection from a `.conf` file. The router imports the private key, address, MTU, obfuscation parameters and peers. Routes and connection policies on that interface stay. DNS from the file is not applied. `--ignore MTU,Address` drops those fields before import, so the router is not given a new value. `--dry-run` shows the visible diff, skips ignored fields, and does not include the private key.
 
 ```shell
 ./gokeenapi update-awg --config my_config.yaml --conf-file <path-to-conf> --interface-id <interface-id>
+
+# Keep current MTU on the router
+./gokeenapi update-awg --config my_config.yaml --conf-file <path-to-conf> --interface-id <interface-id> --ignore MTU
 
 # Preview changes without applying them
 ./gokeenapi update-awg --config my_config.yaml --conf-file <path-to-conf> --interface-id <interface-id> --dry-run
