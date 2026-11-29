@@ -1,6 +1,7 @@
 package gokeenrestapi
 
 import (
+	"encoding/base64"
 	"fmt"
 	"net"
 	"net/http"
@@ -122,6 +123,24 @@ func (m *MockRouter) parseDeleteRoute(tokens []string) gokeenrestapimodels.Parse
 		return m.successResponse(fmt.Sprintf("Route %s %s removed from interface %s", network, mask, interfaceID))
 	}
 	return m.successResponse(fmt.Sprintf("Route %s %s on interface %s (not found, but command accepted)", network, mask, interfaceID))
+}
+
+// parseWireguardImport accepts "interface <id> wireguard import <base64-conf>".
+// The router decodes the file and replaces the interface settings. The mock only checks that the payload decodes.
+func (m *MockRouter) parseWireguardImport(interfaceID string, payload []string) gokeenrestapimodels.ParseResponse {
+	if len(payload) == 0 || payload[0] == "" {
+		return m.errorResponse("wireguard import requires a base64 config")
+	}
+	if _, err := base64.StdEncoding.DecodeString(strings.Join(payload, "")); err != nil {
+		return m.errorResponse("unable to decode settings file")
+	}
+	m.mu.RLock()
+	_, exists := m.scInterfaces[interfaceID]
+	m.mu.RUnlock()
+	if !exists {
+		return m.errorResponse(fmt.Sprintf("SC interface '%s' does not exist", interfaceID))
+	}
+	return m.successResponse(fmt.Sprintf("%s: imported settings.", interfaceID))
 }
 
 // parseAwgConfig handles "interface <id> wireguard asc ..." commands.

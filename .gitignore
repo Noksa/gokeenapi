@@ -2,6 +2,7 @@
 /gokeenapi.exe
 /gokeenapiw
 .idea
+.agents/
 config.yaml
 config_*.yaml
 binaries
