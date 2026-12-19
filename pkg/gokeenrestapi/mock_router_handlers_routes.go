@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/hashicorp/go-version"
 	"github.com/noksa/gokeenapi/pkg/gokeenrestapimodels"
 	"gopkg.in/ini.v1"
 )
@@ -332,6 +333,7 @@ func (m *MockRouter) importConf(interfaceID string, raw json.RawMessage) gokeenr
 	if err := applyImportedConf(scIface, contents); err != nil {
 		return fail(err.Error())
 	}
+	m.dropUnsupportedAWG3Locked(scIface)
 	if *args.Filename != "" {
 		m.setDescriptionLocked(interfaceID, importedDescription(*args.Filename))
 	}
@@ -339,6 +341,20 @@ func (m *MockRouter) importConf(interfaceID string, raw json.RawMessage) gokeenr
 		Status: "message", Code: "75507472", Ident: "Wireguard::Interface",
 		Message: fmt.Sprintf("%q: imported settings.", interfaceID),
 	}
+}
+
+// dropUnsupportedAWG3Locked mirrors KeeneticOS 5.1, which reports a successful import
+// but stores no AWG 3.1 field. Callers hold m.mu.
+func (m *MockRouter) dropUnsupportedAWG3Locked(scIface *MockScInterface) {
+	current, err := version.NewVersion(versionNumericRe.FindString(m.version))
+	if err != nil || !current.LessThan(version.Must(version.NewVersion("5.2"))) {
+		return
+	}
+	asc := &scIface.Wireguard.Asc
+	asc.HeaderProtectionKey = ""
+	asc.ContentPaddingAddition, asc.RekeyAfterTime, asc.RekeyTimeout = MockRange{}, MockRange{}, MockRange{}
+	asc.RejectAfterTime, asc.KeepaliveTimeout, asc.MaxHandshakeAttempts = MockRange{}, MockRange{}, MockRange{}
+	asc.RandomTrailers, asc.DisableCookies = false, false
 }
 
 // importedDescription mirrors the router: an imported file names the interface without ".conf".
@@ -394,6 +410,7 @@ func (m *MockRouter) handleWireguardImportCreate(w http.ResponseWriter, r *http.
 		fail(err.Error())
 		return
 	}
+	m.dropUnsupportedAWG3Locked(scIface)
 	description := importedDescription(request.Filename)
 	scIface.Description = description
 	m.scInterfaces[id] = scIface

@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/noksa/gokeenapi/internal/gokeencache"
+	"github.com/noksa/gokeenapi/pkg/config"
 	"github.com/noksa/gokeenapi/pkg/gokeenrestapimodels"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -694,12 +696,16 @@ var _ = Describe("AWG on KeeneticOS 5.2", func() {
 				},
 			}),
 		)
+		Expect(Common.Auth()).To(Succeed())
 	})
 
 	AfterEach(func() {
 		if server != nil {
 			server.Close()
 		}
+		gokeencache.UpdateRuntimeConfig(func(runtime *config.Runtime) {
+			runtime.RouterInfo.Version = gokeenrestapimodels.Version{}
+		})
 	})
 
 	confWith := func(interfaceLines, keepalive string) string {
@@ -855,5 +861,105 @@ DisableCookies = 0
 		Expect(diff).To(ContainSubstring("-RandomTrailers = 1"))
 		Expect(diff).To(ContainSubstring("-HeaderProtectionKey = sha256:"))
 		Expect(diff).NotTo(ContainSubstring("+RekeyAfterTime"))
+	})
+})
+
+var _ = Describe("AWG 3.1 on firmware older than 5.2", func() {
+	const peerKey = "ySQT/OAXa6htlgpxQLhFFjrVN/qlGoyEUNTAzYM9Fzs="
+	var server *httptest.Server
+
+	BeforeEach(func() {
+		server = SetupMockRouterForTest(
+			WithVersion("5.1.10"),
+			WithScInterfaces(map[string]MockScInterface{
+				"Wireguard0": {
+					Description: "AWG 2.0",
+					IP:          MockIP{Address: "10.254.253.2/32"},
+					Wireguard: MockWireguard{
+						Asc: MockAsc{Jc: "4", Jmin: "40", Jmax: "70", S1: "20", S2: "30", H1: "1", H2: "2", H3: "3", H4: "4"},
+						Peer: []MockPeer{{
+							Key: peerKey, Endpoint: "192.0.2.1:51820", KeepaliveInterval: 25,
+							AllowedIPs: []MockAllowedIP{{Address: "192.0.2.1", Mask: "255.255.255.255"}},
+						}},
+					},
+				},
+			}),
+		)
+		Expect(Common.Auth()).To(Succeed())
+	})
+
+	AfterEach(func() {
+		if server != nil {
+			server.Close()
+		}
+		gokeencache.UpdateRuntimeConfig(func(runtime *config.Runtime) {
+			runtime.RouterInfo.Version = gokeenrestapimodels.Version{}
+		})
+	})
+
+	confWith := func(extra, keepalive string) string {
+		content := "[Interface]\nPrivateKey = cOFA+3p5IjkzIjkzIjkzIjkzIjkzIjkzIjkzIjkzIjk=\nAddress = 10.254.253.2/32\n" +
+			"Jc = 5\nJmin = 40\nJmax = 70\nS1 = 20\nS2 = 30\nH1 = 1\nH2 = 2\nH3 = 3\nH4 = 4\n" + extra +
+			"\n[Peer]\nPublicKey = " + peerKey + "\nEndpoint = 192.0.2.1:51820\nAllowedIPs = 192.0.2.1/32\nPersistentKeepalive = " + keepalive + "\n"
+		path := filepath.Join(GinkgoT().TempDir(), "awg.conf")
+		Expect(os.WriteFile(path, []byte(content), 0o600)).To(Succeed())
+		return path
+	}
+	awg31Fields := "HeaderProtectionKey = AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=\nRekeyAfterTime = 110-130\n"
+
+	currentJc := func() any {
+		body, err := Common.ExecuteGetSubPath("/rci/show/sc/interface/Wireguard0")
+		Expect(err).NotTo(HaveOccurred())
+		var sc struct {
+			Wireguard struct {
+				Asc map[string]any `json:"asc"`
+			} `json:"wireguard"`
+		}
+		Expect(json.Unmarshal(body, &sc)).To(Succeed())
+		return sc.Wireguard.Asc["jc"]
+	}
+
+	It("refuses AWG 3.1 fields before importing anything", func() {
+		err := AwgConf.ConfigureOrUpdateInterface(confWith(awg31Fields, "25"), "Wireguard0")
+
+		Expect(err).To(MatchError(And(
+			ContainSubstring("KeeneticOS 5.2"), ContainSubstring("5.1.10"),
+			ContainSubstring("HeaderProtectionKey"), ContainSubstring("RekeyAfterTime"),
+		)))
+		Expect(currentJc()).To(BeNumerically("==", 4))
+	})
+
+	It("refuses a PersistentKeepalive range", func() {
+		err := AwgConf.ConfigureOrUpdateInterface(confWith("", "25-35"), "Wireguard0")
+
+		Expect(err).To(MatchError(ContainSubstring("PersistentKeepalive range")))
+		Expect(currentJc()).To(BeNumerically("==", 4))
+	})
+
+	It("refuses them in --dry-run too", func() {
+		_, err := AwgConf.DiffUpdate(confWith(awg31Fields, "25-35"), "Wireguard0")
+
+		Expect(err).To(MatchError(ContainSubstring("KeeneticOS 5.2")))
+	})
+
+	It("refuses them when adding a new interface", func() {
+		_, err := AwgConf.AddInterface(confWith(awg31Fields, "25"), "MyVPN")
+
+		Expect(err).To(MatchError(ContainSubstring("KeeneticOS 5.2")))
+		_, err = Common.ExecuteGetSubPath("/rci/show/sc/interface/Wireguard1")
+		Expect(err).To(HaveOccurred())
+	})
+
+	It("imports the file when --ignore drops the AWG 3.1 fields", func() {
+		err := AwgConf.ConfigureOrUpdateInterface(confWith(awg31Fields, "25"), "Wireguard0", "HeaderProtectionKey", "RekeyAfterTime")
+
+		Expect(err).NotTo(HaveOccurred())
+		Expect(currentJc()).To(BeNumerically("==", 5))
+	})
+
+	It("imports AWG 2.0 files as before", func() {
+		Expect(AwgConf.ConfigureOrUpdateInterface(confWith("S3 = 15\nS4 = 13\n", "25"), "Wireguard0")).To(Succeed())
+
+		Expect(currentJc()).To(BeNumerically("==", 5))
 	})
 })

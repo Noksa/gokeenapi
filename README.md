@@ -494,7 +494,7 @@ Deletes **all** DNS-routing groups from the router in a single operation, regard
 
 *Aliases: `addawg`, `aawg`*
 
-Adds a new WireGuard connection from a `.conf` file. Standard WireGuard, AmneziaWG 1.0/2.0 and AWG 3.1 files are supported; AWG 3.1 fields need KeeneticOS 5.2 or later.
+Adds a new WireGuard connection from a `.conf` file. Standard WireGuard, AmneziaWG 1.0/2.0 and AWG 3.1 files are supported; AWG 3.1 fields and `PersistentKeepalive` ranges need KeeneticOS 5.2 or later; on older firmware the command stops before creating the interface.
 
 ```shell
 ./gokeenapi add-awg --config my_config.yaml --conf-file <path-to-conf> --name MySuperInterface
@@ -506,7 +506,7 @@ Adds a new WireGuard connection from a `.conf` file. Standard WireGuard, Amnezia
 
 Replaces an existing WireGuard connection from a `.conf` file. The router imports the private key, address, MTU, obfuscation parameters and peers. Routes, the interface name and connection policies on that interface stay. DNS from the file is not applied. `--ignore MTU,Address` drops those fields before import, so the router is not given a new value. `--dry-run` shows the visible diff, skips ignored fields, and does not include the private key.
 
-AWG 3.1 files are supported on KeeneticOS 5.2 or later: `HeaderProtectionKey`, `ContentPaddingAddition`, `RekeyAfterTime`, `RekeyTimeout`, `RejectAfterTime`, `KeepaliveTimeout`, `MaxHandshakeAttempts`, `RandomTrailers`, `DisableCookies`, and ranges such as `PersistentKeepalive = 25-35`. The import replaces the whole obfuscation block, so a file without AWG 3.1 fields removes them from the interface. A file with no obfuscation fields at all leaves the current ones in place, so `update-awg` cannot turn an AWG interface into plain WireGuard. `--dry-run` shows `HeaderProtectionKey` and `PresharedKey` only as short SHA-256 fingerprints.
+AWG 3.1 files are supported on KeeneticOS 5.2 or later: `HeaderProtectionKey`, `ContentPaddingAddition`, `RekeyAfterTime`, `RekeyTimeout`, `RejectAfterTime`, `KeepaliveTimeout`, `MaxHandshakeAttempts`, `RandomTrailers`, `DisableCookies`, and ranges such as `PersistentKeepalive = 25-35`. Older firmware reports such an import as successful but drops these fields and changes the keepalive, so on firmware before 5.2 `update-awg` and `--dry-run` stop with an error instead; remove the fields or pass them to `--ignore`. The import replaces the whole obfuscation block, so a file without AWG 3.1 fields removes them from the interface. A file with no obfuscation fields at all leaves the current ones in place, so `update-awg` cannot turn an AWG interface into plain WireGuard. `--dry-run` shows `HeaderProtectionKey` and `PresharedKey` only as short SHA-256 fingerprints.
 
 ```shell
 ./gokeenapi update-awg --config my_config.yaml --conf-file <path-to-conf> --interface-id <interface-id>

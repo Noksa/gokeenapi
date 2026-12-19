@@ -30,7 +30,25 @@ var (
 
 type keeneticAwgconf struct{}
 
-const minAWG2Version = "5.1"
+const (
+	minAWG2Version = "5.1"
+	minAWG3Version = "5.2"
+)
+
+// routerFirmwareBelow reports whether the connected router's firmware is older than minimum.
+// It returns false when the firmware version is unknown.
+func routerFirmwareBelow(minimum string) (firmware string, below bool) {
+	firmware = gokeencache.GetRuntimeConfig().RouterInfo.Version.Title
+	current, err := version.NewVersion(versionNumericRe.FindString(firmware))
+	if err != nil {
+		return firmware, false
+	}
+	minVer, err := version.NewVersion(minimum)
+	if err != nil {
+		return firmware, false
+	}
+	return firmware, current.LessThan(minVer)
+}
 
 // warnIfAWG2Unsupported logs a warning if the router firmware is below 5.1
 // and AWG 2.0 parameters are present in the conf file.
@@ -38,32 +56,44 @@ func warnIfAWG2Unsupported(asc ascParams) {
 	if !asc.hasAWG2() {
 		return
 	}
-
-	runtime := gokeencache.GetRuntimeConfig()
-	routerVersion := runtime.RouterInfo.Version.Title
-	if routerVersion == "" {
-		return
-	}
-
-	numericVersion := versionNumericRe.FindString(routerVersion)
-	if numericVersion == "" {
-		return
-	}
-
-	currentVer, err := version.NewVersion(numericVersion)
-	if err != nil {
-		return
-	}
-
-	minVer, err := version.NewVersion(minAWG2Version)
-	if err != nil {
-		return
-	}
-
-	if currentVer.LessThan(minVer) {
+	if routerVersion, below := routerFirmwareBelow(minAWG2Version); below {
 		gokeenlog.Infof("⚠️  %s: AWG 2.0 parameters (S3, S4, I1-I5) require KeeneticOS %s+. Current firmware: %s. These parameters may be ignored by the router.",
 			color.YellowString("WARNING"), minAWG2Version, routerVersion)
 	}
+}
+
+// checkAWG3Supported refuses AWG 3.1 fields and PersistentKeepalive ranges on firmware older than 5.2.
+// KeeneticOS 5.1 reports such an import as successful, but drops the AWG 3.1 fields and stores a
+// different keepalive, so the file must not be sent.
+func checkAWG3Supported(asc ascParams, peer peerParams) error {
+	var fields []string
+	for _, field := range []struct{ name, value string }{
+		{"HeaderProtectionKey", asc.HeaderProtectionKey},
+		{"ContentPaddingAddition", asc.ContentPaddingAddition},
+		{"RekeyAfterTime", asc.RekeyAfterTime},
+		{"RekeyTimeout", asc.RekeyTimeout},
+		{"RejectAfterTime", asc.RejectAfterTime},
+		{"KeepaliveTimeout", asc.KeepaliveTimeout},
+		{"MaxHandshakeAttempts", asc.MaxHandshakeAttempts},
+		{"RandomTrailers", asc.RandomTrailers},
+		{"DisableCookies", asc.DisableCookies},
+	} {
+		if field.value != "" {
+			fields = append(fields, field.name)
+		}
+	}
+	if strings.Contains(peer.PersistentKeepalive, "-") {
+		fields = append(fields, "PersistentKeepalive range "+peer.PersistentKeepalive)
+	}
+	if len(fields) == 0 {
+		return nil
+	}
+	firmware, below := routerFirmwareBelow(minAWG3Version)
+	if !below {
+		return nil
+	}
+	return fmt.Errorf("%s need KeeneticOS %s or later, the router runs %s; it would drop them while reporting success. "+
+		"Remove them from the file or pass --ignore", strings.Join(fields, ", "), minAWG3Version, firmware)
 }
 
 // ascParams holds parsed ASC obfuscation parameters from a .conf file.
@@ -324,8 +354,11 @@ func (*keeneticAwgconf) PlanUpdate(confPath, interfaceId string, ignore ...strin
 	if err != nil {
 		return request, err
 	}
-	asc, _, err := parseConfBytes(body)
+	asc, peer, err := parseConfBytes(body)
 	if err != nil {
+		return request, err
+	}
+	if err := checkAWG3Supported(asc, peer); err != nil {
 		return request, err
 	}
 	warnIfAWG2Unsupported(asc)
@@ -348,6 +381,12 @@ func (*keeneticAwgconf) AddInterface(confFile string, name string) (gokeenrestap
 	}
 	if name == "" {
 		name = filepath.Base(confFile)
+	}
+	// A file the parser cannot read is left for the router to reject.
+	if asc, peer, parseErr := parseConfBytes(b); parseErr == nil {
+		if err := checkAWG3Supported(asc, peer); err != nil {
+			return gokeenrestapimodels.CreatedInterface{}, err
+		}
 	}
 
 	importData := gokeenrestapimodels.Import{Import: base64.StdEncoding.EncodeToString(b), Name: "", Filename: name}
@@ -405,6 +444,9 @@ func (*keeneticAwgconf) DiffUpdate(confPath, interfaceId string, ignore ...strin
 	// Parse the new conf file into structured params
 	asc, peer, err := parseConfBytes(body)
 	if err != nil {
+		return "", err
+	}
+	if err := checkAWG3Supported(asc, peer); err != nil {
 		return "", err
 	}
 
