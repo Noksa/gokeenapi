@@ -425,6 +425,7 @@ func NewMockRouterServer(opts ...MockRouterOption) *httptest.Server {
 	mux.HandleFunc("/rci/show/ip/hotspot", m.handleHotspot)
 	mux.HandleFunc("/rci/show/running-config", m.handleRunningConfig)
 	mux.HandleFunc("/rci/show/system/mode", m.handleSystemMode)
+	mux.HandleFunc("/rci/interface/wireguard/import", m.handleWireguardImportCreate)
 	mux.HandleFunc("/rci/", m.handleParse)
 
 	return httptest.NewServer(m.monitoringHandler(mux))

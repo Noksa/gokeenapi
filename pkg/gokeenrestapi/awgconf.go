@@ -332,8 +332,9 @@ func (*keeneticAwgconf) PlanUpdate(confPath, interfaceId string, ignore ...strin
 
 	request.Interface = map[string]gokeenrestapimodels.WireguardImportTarget{
 		interfaceId: {Wireguard: gokeenrestapimodels.WireguardImportCommand{Import: gokeenrestapimodels.WireguardImportArgs{
-			Import:   base64.StdEncoding.EncodeToString(body),
-			Filename: filepath.Base(confPath),
+			Import: base64.StdEncoding.EncodeToString(body),
+			// The router renames the interface after a non-empty filename; empty keeps its description.
+			Filename: "",
 		}}},
 	}
 	return request, nil

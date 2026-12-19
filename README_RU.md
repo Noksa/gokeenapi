@@ -504,9 +504,9 @@ groups:
 
 *Псевдонимы: `updateawg`, `uawg`*
 
-Заменяет существующее WireGuard-соединение из файла `.conf`. Роутер импортирует приватный ключ, адрес, MTU, параметры обфускации и пиры. Маршруты и политики подключения на этом интерфейсе остаются. DNS из файла не применяется. `--ignore MTU,Address` убирает эти поля перед импортом, поэтому роутер не получает новое значение. `--dry-run` показывает видимый diff, пропускает игнорируемые поля и не включает приватный ключ.
+Заменяет существующее WireGuard-соединение из файла `.conf`. Роутер импортирует приватный ключ, адрес, MTU, параметры обфускации и пиры. Маршруты, имя интерфейса и политики подключения на этом интерфейсе остаются. DNS из файла не применяется. `--ignore MTU,Address` убирает эти поля перед импортом, поэтому роутер не получает новое значение. `--dry-run` показывает видимый diff, пропускает игнорируемые поля и не включает приватный ключ.
 
-Файлы AWG 3.1 поддерживаются на KeeneticOS 5.2 и новее: `HeaderProtectionKey`, `ContentPaddingAddition`, `RekeyAfterTime`, `RekeyTimeout`, `RejectAfterTime`, `KeepaliveTimeout`, `MaxHandshakeAttempts`, `RandomTrailers`, `DisableCookies`, а также диапазоны вроде `PersistentKeepalive = 25-35`. Импорт заменяет весь блок обфускации, поэтому файл без полей AWG 3.1 удаляет их с интерфейса. `--dry-run` показывает `HeaderProtectionKey` и `PresharedKey` только как короткие отпечатки SHA-256.
+Файлы AWG 3.1 поддерживаются на KeeneticOS 5.2 и новее: `HeaderProtectionKey`, `ContentPaddingAddition`, `RekeyAfterTime`, `RekeyTimeout`, `RejectAfterTime`, `KeepaliveTimeout`, `MaxHandshakeAttempts`, `RandomTrailers`, `DisableCookies`, а также диапазоны вроде `PersistentKeepalive = 25-35`. Импорт заменяет весь блок обфускации, поэтому файл без полей AWG 3.1 удаляет их с интерфейса. Файл совсем без полей обфускации оставляет текущие значения, поэтому `update-awg` не превращает AWG-интерфейс в обычный WireGuard. `--dry-run` показывает `HeaderProtectionKey` и `PresharedKey` только как короткие отпечатки SHA-256.
 
 ```shell
 ./gokeenapi update-awg --config my_config.yaml --conf-file <путь-к-conf> --interface-id <interface-id>
