@@ -2,6 +2,7 @@ package gokeenrestapi
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -85,14 +86,32 @@ type ascParams struct {
 	I3 string
 	I4 string
 	I5 string
+	// AWG 3.1 (KeeneticOS 5.2+). Ranges are normalized to "start-end", or "start" when both are equal;
+	// flags are normalized to "1" or "0".
+	HeaderProtectionKey    string
+	ContentPaddingAddition string
+	RekeyAfterTime         string
+	RekeyTimeout           string
+	RejectAfterTime        string
+	KeepaliveTimeout       string
+	MaxHandshakeAttempts   string
+	RandomTrailers         string
+	DisableCookies         string
 }
 
-// hasAnyASC returns true if at least one AWG 1.0 or AWG 2.0 ASC parameter is present
+// hasAnyASC returns true if at least one AWG 1.0, 2.0 or 3.1 ASC parameter is present
 func (a *ascParams) hasAnyASC() bool {
 	return a.Jc != "" || a.Jmin != "" || a.Jmax != "" ||
 		a.S1 != "" || a.S2 != "" ||
 		a.H1 != "" || a.H2 != "" || a.H3 != "" || a.H4 != "" ||
-		a.hasAWG2()
+		a.hasAWG2() || a.hasAWG3()
+}
+
+// hasAWG3 returns true if any AWG 3.1 parameter is present
+func (a *ascParams) hasAWG3() bool {
+	return a.HeaderProtectionKey != "" || a.ContentPaddingAddition != "" || a.RekeyAfterTime != "" ||
+		a.RekeyTimeout != "" || a.RejectAfterTime != "" || a.KeepaliveTimeout != "" ||
+		a.MaxHandshakeAttempts != "" || a.RandomTrailers != "" || a.DisableCookies != ""
 }
 
 // hasAWG2 returns true if any AWG 2.0 parameter is present
@@ -103,10 +122,11 @@ func (a *ascParams) hasAWG2() bool {
 
 // peerParams holds parsed peer parameters from a .conf file
 type peerParams struct {
-	PublicKey           string
-	Endpoint            string
-	AllowedIPs          []string
-	PersistentKeepalive int
+	PublicKey  string
+	Endpoint   string
+	AllowedIPs []string
+	// PersistentKeepalive is "25", or "25-35" for a range (KeeneticOS 5.2+)
+	PersistentKeepalive string
 	PresharedKey        string
 }
 
@@ -179,6 +199,32 @@ func parseConfBytes(body []byte) (ascParams, peerParams, error) {
 		asc.I5 = key.String()
 	}
 
+	// AWG 3.1 params (optional, KeeneticOS 5.2+)
+	if key, err := interfaceSection.GetKey("HeaderProtectionKey"); err == nil {
+		asc.HeaderProtectionKey = strings.TrimSpace(key.String())
+	}
+	for _, field := range []struct {
+		name string
+		dst  *string
+	}{
+		{"ContentPaddingAddition", &asc.ContentPaddingAddition},
+		{"RekeyAfterTime", &asc.RekeyAfterTime},
+		{"RekeyTimeout", &asc.RekeyTimeout},
+		{"RejectAfterTime", &asc.RejectAfterTime},
+		{"KeepaliveTimeout", &asc.KeepaliveTimeout},
+		{"MaxHandshakeAttempts", &asc.MaxHandshakeAttempts},
+	} {
+		if key, err := interfaceSection.GetKey(field.name); err == nil {
+			*field.dst = normalizeRange(key.String())
+		}
+	}
+	if key, err := interfaceSection.GetKey("RandomTrailers"); err == nil {
+		asc.RandomTrailers = normalizeFlag(key.String())
+	}
+	if key, err := interfaceSection.GetKey("DisableCookies"); err == nil {
+		asc.DisableCookies = normalizeFlag(key.String())
+	}
+
 	// Parse [Peer] section
 	peerSection, err := cfg.GetSection("Peer")
 	if err != nil {
@@ -195,10 +241,7 @@ func parseConfBytes(body []byte) (ascParams, peerParams, error) {
 		peer.PresharedKey = key.String()
 	}
 	if key, err := peerSection.GetKey("PersistentKeepalive"); err == nil {
-		val, parseErr := strconv.Atoi(key.String())
-		if parseErr == nil {
-			peer.PersistentKeepalive = val
-		}
+		peer.PersistentKeepalive = normalizeRange(key.String())
 	}
 	if key, err := peerSection.GetKey("AllowedIPs"); err == nil {
 		raw := key.String()
@@ -216,55 +259,84 @@ func parseConfBytes(body []byte) (ascParams, peerParams, error) {
 // ConfigureOrUpdateInterface replaces an existing WireGuard interface from a .conf file.
 // Keenetic imports the file in one step, including the private key, address, MTU, ASC and peers.
 func (*keeneticAwgconf) ConfigureOrUpdateInterface(confPath, interfaceId string, ignore ...string) error {
-	commands, err := AwgConf.PlanUpdate(confPath, interfaceId, ignore...)
+	request, err := AwgConf.PlanUpdate(confPath, interfaceId, ignore...)
 	if err != nil {
 		return err
 	}
 
 	return gokeenspinner.WrapWithSpinner(fmt.Sprintf("Updating %v interface configuration", color.CyanString(interfaceId)), func() error {
-		commands = Common.EnsureSaveConfigAtEnd(commands)
-		_, err := Common.ExecutePostParse(commands...)
-		return err
+		body, err := Common.ExecutePostSubPath("/rci/", request)
+		if err != nil {
+			return err
+		}
+		if err := checkWireguardImportResponse(body, interfaceId); err != nil {
+			return err
+		}
+		return Common.SaveConfig()
 	})
 }
 
-// PlanUpdate returns the single router command that imports the .conf file into an existing interface.
+// checkWireguardImportResponse returns the router's error statuses for the import of interfaceId.
+func checkWireguardImportResponse(body []byte, interfaceId string) error {
+	var response gokeenrestapimodels.WireguardImportResponse
+	if err := json.Unmarshal(body, &response); err != nil {
+		return fmt.Errorf("unexpected wireguard import response: %s", string(body))
+	}
+	result, ok := response.Interface[interfaceId]
+	if !ok || len(result.Wireguard.Import.Status) == 0 {
+		return fmt.Errorf("router returned no wireguard import status for %s: %s", interfaceId, string(body))
+	}
+	var err error
+	for _, status := range result.Wireguard.Import.Status {
+		if status.Status == StatusError {
+			err = multierr.Append(err, fmt.Errorf("%v - %v - %v - %v", status.Status, status.Code, status.Ident, status.Message))
+		}
+	}
+	return err
+}
+
+// PlanUpdate returns the structured RCI request that imports the .conf file into an existing interface.
 // KeeneticOS applies private key, address, MTU, ASC and peers from that file.
-// The command is returned even when the visible fields already match: the private key is not readable back.
-func (*keeneticAwgconf) PlanUpdate(confPath, interfaceId string, ignore ...string) ([]gokeenrestapimodels.ParseRequest, error) {
+// The request is returned even when the visible fields already match: the private key is not readable back.
+func (*keeneticAwgconf) PlanUpdate(confPath, interfaceId string, ignore ...string) (gokeenrestapimodels.WireguardImportRequest, error) {
+	var request gokeenrestapimodels.WireguardImportRequest
 	if confPath == "" {
-		return nil, fmt.Errorf("conf-file flag is required")
+		return request, fmt.Errorf("conf-file flag is required")
 	}
 	if err := Checks.CheckInterfaceId(interfaceId); err != nil {
-		return nil, err
+		return request, err
 	}
 	if err := Checks.CheckInterfaceExists(interfaceId); err != nil {
-		return nil, err
+		return request, err
 	}
 
 	var err error
 	confPath, err = filepath.Abs(confPath)
 	if err != nil {
-		return nil, err
+		return request, err
 	}
 
 	body, err := os.ReadFile(confPath)
 	if err != nil {
-		return nil, err
+		return request, err
 	}
 	body, err = stripConfFields(body, ignore)
 	if err != nil {
-		return nil, err
+		return request, err
 	}
 	asc, _, err := parseConfBytes(body)
 	if err != nil {
-		return nil, err
+		return request, err
 	}
 	warnIfAWG2Unsupported(asc)
 
-	return []gokeenrestapimodels.ParseRequest{{
-		Parse: fmt.Sprintf("interface %s wireguard import %s", interfaceId, base64.StdEncoding.EncodeToString(body)),
-	}}, nil
+	request.Interface = map[string]gokeenrestapimodels.WireguardImportTarget{
+		interfaceId: {Wireguard: gokeenrestapimodels.WireguardImportCommand{Import: gokeenrestapimodels.WireguardImportArgs{
+			Import:   base64.StdEncoding.EncodeToString(body),
+			Filename: filepath.Base(confPath),
+		}}},
+	}
+	return request, nil
 }
 
 // AddInterface creates a new WireGuard interface from a .conf file
@@ -514,6 +586,15 @@ func writeASCBlock(b *strings.Builder, asc gokeenrestapimodels.Asc) {
 	writeNonZero(b, "I3", asc.I3)
 	writeNonZero(b, "I4", asc.I4)
 	writeNonZero(b, "I5", asc.I5)
+	writeNonZero(b, "HeaderProtectionKey", secretFingerprint(asc.HeaderProtectionKey))
+	writeNonZero(b, "ContentPaddingAddition", formatRange(asc.ContentPaddingAdditionStart, asc.ContentPaddingAdditionEnd))
+	writeNonZero(b, "RekeyAfterTime", formatRange(asc.RekeyAfterTimeStart, asc.RekeyAfterTimeEnd))
+	writeNonZero(b, "RekeyTimeout", formatRange(asc.RekeyTimeoutStart, asc.RekeyTimeoutEnd))
+	writeNonZero(b, "RejectAfterTime", formatRange(asc.RejectAfterTimeStart, asc.RejectAfterTimeEnd))
+	writeNonZero(b, "KeepaliveTimeout", formatRange(asc.KeepaliveTimeoutStart, asc.KeepaliveTimeoutEnd))
+	writeNonZero(b, "MaxHandshakeAttempts", formatRange(asc.MaxHandshakeAttemptsStart, asc.MaxHandshakeAttemptsEnd))
+	writeNonZero(b, "RandomTrailers", strconv.Itoa(asc.RandomTrailers))
+	writeNonZero(b, "DisableCookies", strconv.Itoa(asc.DisableCookies))
 }
 
 // writeASCParamsBlock writes ASC parameters from parsed conf params in canonical order
@@ -534,6 +615,63 @@ func writeASCParamsBlock(b *strings.Builder, asc ascParams) {
 	writeNonZero(b, "I3", asc.I3)
 	writeNonZero(b, "I4", asc.I4)
 	writeNonZero(b, "I5", asc.I5)
+	writeNonZero(b, "HeaderProtectionKey", secretFingerprint(asc.HeaderProtectionKey))
+	writeNonZero(b, "ContentPaddingAddition", asc.ContentPaddingAddition)
+	writeNonZero(b, "RekeyAfterTime", asc.RekeyAfterTime)
+	writeNonZero(b, "RekeyTimeout", asc.RekeyTimeout)
+	writeNonZero(b, "RejectAfterTime", asc.RejectAfterTime)
+	writeNonZero(b, "KeepaliveTimeout", asc.KeepaliveTimeout)
+	writeNonZero(b, "MaxHandshakeAttempts", asc.MaxHandshakeAttempts)
+	writeNonZero(b, "RandomTrailers", asc.RandomTrailers)
+	writeNonZero(b, "DisableCookies", asc.DisableCookies)
+}
+
+// secretFingerprint hides a secret (header protection key, preshared key) behind a short SHA-256 prefix.
+func secretFingerprint(key string) string {
+	if key == "" {
+		return ""
+	}
+	digest := sha256.Sum256([]byte(key))
+	return fmt.Sprintf("sha256:%x", digest[:4])
+}
+
+// formatRange renders a router range as "start-end", or "start" when both are equal.
+func formatRange(start, end int) string {
+	if end == 0 || end == start {
+		return strconv.Itoa(start)
+	}
+	return fmt.Sprintf("%d-%d", start, end)
+}
+
+// normalizeRange rewrites a .conf value such as "25 - 35" or "120-120" in the formatRange form.
+// A value that is not a number or a range of numbers is kept as written; the router validates it.
+func normalizeRange(raw string) string {
+	raw = strings.TrimSpace(raw)
+	first, second, isRange := strings.Cut(raw, "-")
+	start, err := strconv.Atoi(strings.TrimSpace(first))
+	if err != nil {
+		return raw
+	}
+	if !isRange {
+		return strconv.Itoa(start)
+	}
+	end, err := strconv.Atoi(strings.TrimSpace(second))
+	if err != nil {
+		return raw
+	}
+	return formatRange(start, end)
+}
+
+// normalizeFlag maps on/off spellings to "1" and "0". Other values are kept as written.
+func normalizeFlag(raw string) string {
+	raw = strings.TrimSpace(raw)
+	switch strings.ToLower(raw) {
+	case "1", "true", "on", "yes":
+		return "1"
+	case "0", "false", "off", "no":
+		return "0"
+	}
+	return raw
 }
 
 // allowIPToCIDR converts a Keenetic AllowIps (address + mask) to CIDR notation.
@@ -555,9 +693,7 @@ func writePeerBlock(b *strings.Builder, peer gokeenrestapimodels.Peer) {
 	if peer.Key != "" {
 		b.WriteString(fmt.Sprintf("PublicKey = %s\n", peer.Key))
 	}
-	if peer.PresharedKey != "" {
-		b.WriteString(fmt.Sprintf("PresharedKey = %s\n", peer.PresharedKey))
-	}
+	writeNonZero(b, "PresharedKey", secretFingerprint(peer.PresharedKey))
 	if peer.Endpoint.Address != "" {
 		b.WriteString(fmt.Sprintf("Endpoint = %s\n", peer.Endpoint.Address))
 	}
@@ -569,7 +705,7 @@ func writePeerBlock(b *strings.Builder, peer gokeenrestapimodels.Peer) {
 		b.WriteString(fmt.Sprintf("AllowedIPs = %s\n", strings.Join(cidrs, ", ")))
 	}
 	if peer.KeepaliveInterval.Interval > 0 {
-		b.WriteString(fmt.Sprintf("PersistentKeepalive = %d\n", peer.KeepaliveInterval.Interval))
+		b.WriteString(fmt.Sprintf("PersistentKeepalive = %s\n", formatRange(peer.KeepaliveInterval.Interval, peer.KeepaliveInterval.EndInterval)))
 	}
 }
 
@@ -577,18 +713,14 @@ func writePeerBlock(b *strings.Builder, peer gokeenrestapimodels.Peer) {
 func writePeerParamsBlock(b *strings.Builder, peer peerParams) {
 	b.WriteString("\n[Peer]\n")
 	b.WriteString(fmt.Sprintf("PublicKey = %s\n", peer.PublicKey))
-	if peer.PresharedKey != "" {
-		b.WriteString(fmt.Sprintf("PresharedKey = %s\n", peer.PresharedKey))
-	}
+	writeNonZero(b, "PresharedKey", secretFingerprint(peer.PresharedKey))
 	if peer.Endpoint != "" {
 		b.WriteString(fmt.Sprintf("Endpoint = %s\n", peer.Endpoint))
 	}
 	if len(peer.AllowedIPs) > 0 {
 		b.WriteString(fmt.Sprintf("AllowedIPs = %s\n", strings.Join(peer.AllowedIPs, ", ")))
 	}
-	if peer.PersistentKeepalive > 0 {
-		b.WriteString(fmt.Sprintf("PersistentKeepalive = %d\n", peer.PersistentKeepalive))
-	}
+	writeNonZero(b, "PersistentKeepalive", peer.PersistentKeepalive)
 }
 
 // writeNonZero writes a key=value line if value is non-empty and not "0"

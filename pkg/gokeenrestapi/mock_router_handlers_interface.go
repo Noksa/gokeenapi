@@ -1,8 +1,10 @@
 package gokeenrestapi
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/noksa/gokeenapi/pkg/gokeenrestapimodels"
@@ -77,9 +79,9 @@ func (m *MockRouter) handleScInterfaces(w http.ResponseWriter, r *http.Request) 
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	interfaces := make(map[string]gokeenrestapimodels.RciShowScInterface)
+	interfaces := make(map[string]any)
 	for id, scIface := range m.scInterfaces {
-		interfaces[id] = convertScInterface(scIface)
+		interfaces[id] = scInterfaceWire(scIface)
 	}
 	m.encodeJSON(w, interfaces)
 }
@@ -101,7 +103,95 @@ func (m *MockRouter) handleScInterface(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	m.encodeJSON(w, convertScInterface(scIface))
+	m.encodeJSON(w, scInterfaceWire(scIface))
+}
+
+// scInterfaceWire renders an SC interface the way KeeneticOS 5.2 sends it.
+// jc, jmin, jmax and s1–s4 are JSON numbers. AWG 3.1 keys appear only when set.
+// A keepalive range adds "end-interval" to the peer.
+func scInterfaceWire(scIface *MockScInterface) map[string]any {
+	encoded, _ := json.Marshal(convertScInterface(scIface))
+	var wire map[string]any
+	_ = json.Unmarshal(encoded, &wire)
+	wireguard, _ := wire["wireguard"].(map[string]any)
+	if wireguard == nil {
+		return wire
+	}
+	wireguard["asc"] = mockAscWire(scIface.Wireguard.Asc)
+	peers, _ := wireguard["peer"].([]any)
+	for i, raw := range peers {
+		peer, _ := raw.(map[string]any)
+		if peer == nil || i >= len(scIface.Wireguard.Peer) {
+			continue
+		}
+		if end := scIface.Wireguard.Peer[i].KeepaliveIntervalEnd; end > 0 {
+			keepalive, _ := peer["keepalive-interval"].(map[string]any)
+			if keepalive != nil {
+				keepalive["end-interval"] = end
+			}
+		}
+	}
+	return wire
+}
+
+func mockAscWire(asc MockAsc) map[string]any {
+	wire := map[string]any{}
+	for _, field := range []struct{ name, value string }{
+		{"jc", asc.Jc}, {"jmin", asc.Jmin}, {"jmax", asc.Jmax},
+		{"s1", asc.S1}, {"s2", asc.S2}, {"s3", asc.S3}, {"s4", asc.S4},
+	} {
+		if field.value == "" {
+			continue
+		}
+		if n, err := strconv.Atoi(field.value); err == nil {
+			wire[field.name] = n
+		} else {
+			wire[field.name] = field.value
+		}
+	}
+	for _, field := range []struct{ name, value string }{
+		{"h1", asc.H1}, {"h2", asc.H2}, {"h3", asc.H3}, {"h4", asc.H4},
+		{"i1", asc.I1}, {"i2", asc.I2}, {"i3", asc.I3}, {"i4", asc.I4}, {"i5", asc.I5},
+	} {
+		if field.value != "" {
+			wire[field.name] = field.value
+		}
+	}
+	if !mockAscHasAWG3(asc) {
+		return wire
+	}
+	wire["header-protection-key"] = asc.HeaderProtectionKey
+	for _, field := range []struct {
+		name  string
+		value MockRange
+	}{
+		{"content-padding-addition", asc.ContentPaddingAddition},
+		{"rekey-after-time", asc.RekeyAfterTime},
+		{"rekey-timeout", asc.RekeyTimeout},
+		{"reject-after-time", asc.RejectAfterTime},
+		{"keepalive-timeout", asc.KeepaliveTimeout},
+		{"max-handshake-attempts", asc.MaxHandshakeAttempts},
+	} {
+		wire[field.name+"-start"] = field.value.Start
+		wire[field.name+"-end"] = field.value.End
+	}
+	wire["random-trailers"] = mockBoolInt(asc.RandomTrailers)
+	wire["disable-cookies"] = mockBoolInt(asc.DisableCookies)
+	return wire
+}
+
+func mockAscHasAWG3(asc MockAsc) bool {
+	zero := MockRange{}
+	return asc.HeaderProtectionKey != "" || asc.RandomTrailers || asc.DisableCookies ||
+		asc.ContentPaddingAddition != zero || asc.RekeyAfterTime != zero || asc.RekeyTimeout != zero ||
+		asc.RejectAfterTime != zero || asc.KeepaliveTimeout != zero || asc.MaxHandshakeAttempts != zero
+}
+
+func mockBoolInt(v bool) int {
+	if v {
+		return 1
+	}
+	return 0
 }
 
 func (m *MockRouter) handleHotspot(w http.ResponseWriter, r *http.Request) {

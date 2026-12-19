@@ -55,9 +55,16 @@ type MockIP struct {
 	Address string
 }
 
+// MockRange is an AWG 3.1 range. A single value has Start equal to End.
+type MockRange struct {
+	Start int
+	End   int
+}
+
 // MockAsc represents AWG (Amnezia WireGuard) configuration parameters.
 // AWG 1.0: Jc, Jmin, Jmax, S1, S2, H1–H4
 // AWG 2.0 (KeeneticOS 5.1+): S3, S4, I1–I5
+// AWG 3.1 (KeeneticOS 5.2+): header protection, ranges and flags
 type MockAsc struct {
 	Jc   string
 	Jmin string
@@ -75,6 +82,16 @@ type MockAsc struct {
 	I3   string
 	I4   string
 	I5   string
+	// AWG 3.1
+	HeaderProtectionKey    string
+	ContentPaddingAddition MockRange
+	RekeyAfterTime         MockRange
+	RekeyTimeout           MockRange
+	RejectAfterTime        MockRange
+	KeepaliveTimeout       MockRange
+	MaxHandshakeAttempts   MockRange
+	RandomTrailers         bool
+	DisableCookies         bool
 }
 
 // MockPeer represents a WireGuard peer configuration.
@@ -83,8 +100,10 @@ type MockPeer struct {
 	Comment           string
 	Endpoint          string
 	KeepaliveInterval int
-	PresharedKey      string
-	AllowedIPs        []MockAllowedIP
+	// KeepaliveIntervalEnd is the upper bound of a keepalive range (KeeneticOS 5.2+); 0 means a single value.
+	KeepaliveIntervalEnd int
+	PresharedKey         string
+	AllowedIPs           []MockAllowedIP
 }
 
 // MockAllowedIP represents an allowed IP range for a WireGuard peer.

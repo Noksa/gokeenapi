@@ -2,6 +2,7 @@ package gokeenrestapi
 
 import (
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"net"
 	"net/http"
@@ -9,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/noksa/gokeenapi/pkg/gokeenrestapimodels"
+	"gopkg.in/ini.v1"
 )
 
 func (m *MockRouter) handleRoutes(w http.ResponseWriter, r *http.Request) {
@@ -125,22 +127,11 @@ func (m *MockRouter) parseDeleteRoute(tokens []string) gokeenrestapimodels.Parse
 	return m.successResponse(fmt.Sprintf("Route %s %s on interface %s (not found, but command accepted)", network, mask, interfaceID))
 }
 
-// parseWireguardImport accepts "interface <id> wireguard import <base64-conf>".
-// The router decodes the file and replaces the interface settings. The mock only checks that the payload decodes.
-func (m *MockRouter) parseWireguardImport(interfaceID string, payload []string) gokeenrestapimodels.ParseResponse {
-	if len(payload) == 0 || payload[0] == "" {
-		return m.errorResponse("wireguard import requires a base64 config")
-	}
-	if _, err := base64.StdEncoding.DecodeString(strings.Join(payload, "")); err != nil {
-		return m.errorResponse("unable to decode settings file")
-	}
-	m.mu.RLock()
-	_, exists := m.scInterfaces[interfaceID]
-	m.mu.RUnlock()
-	if !exists {
-		return m.errorResponse(fmt.Sprintf("SC interface '%s' does not exist", interfaceID))
-	}
-	return m.successResponse(fmt.Sprintf("%s: imported settings.", interfaceID))
+// parseWireguardImport mirrors KeeneticOS 5.2, which rejects the parse form
+// "interface <id> wireguard import <data>" whatever the argument is.
+// Importing onto an existing interface works only through structured RCI (see handleStructuredRci).
+func (m *MockRouter) parseWireguardImport(_ string, _ []string) gokeenrestapimodels.ParseResponse {
+	return m.errorResponse("argument parse error.")
 }
 
 // parseAwgConfig handles "interface <id> wireguard asc ..." commands.
@@ -286,4 +277,161 @@ func parseCIDRToAllowedIP(cidr string) MockAllowedIP {
 		return MockAllowedIP{Address: cidr, Mask: "255.255.255.255"}
 	}
 	return MockAllowedIP{Address: ipNet.IP.String(), Mask: net.IP(ipNet.Mask).String()}
+}
+
+// handleStructuredRci handles a structured RCI object posted to /rci/.
+// It supports the KeeneticOS 5.2 import onto an existing interface:
+//
+//	{"interface":{"<id>":{"wireguard":{"import":{"import":"<base64 conf>","filename":"x.conf"}}}}}
+//
+// The router replaces the address, ASC block and peers with the file's values; fields the file omits are cleared.
+func (m *MockRouter) handleStructuredRci(w http.ResponseWriter, body json.RawMessage) {
+	var request struct {
+		Interface map[string]struct {
+			Wireguard struct {
+				Import json.RawMessage `json:"import"`
+			} `json:"wireguard"`
+		} `json:"interface"`
+	}
+	if err := json.Unmarshal(body, &request); err != nil || len(request.Interface) == 0 {
+		http.Error(w, "Bad request", http.StatusBadRequest)
+		return
+	}
+	response := map[string]any{}
+	for id, data := range request.Interface {
+		response[id] = map[string]any{"wireguard": map[string]any{"import": map[string]any{
+			"status": []gokeenrestapimodels.Status{m.importConf(id, data.Wireguard.Import)},
+		}}}
+	}
+	m.encodeJSON(w, map[string]any{"interface": response})
+}
+
+func (m *MockRouter) importConf(interfaceID string, raw json.RawMessage) gokeenrestapimodels.Status {
+	fail := func(message string) gokeenrestapimodels.Status {
+		return gokeenrestapimodels.Status{Status: StatusError, Code: "7471107", Ident: "Command::Root", Message: message}
+	}
+	var args struct {
+		Import   string `json:"import"`
+		Filename string `json:"filename"`
+	}
+	if err := json.Unmarshal(raw, &args); err != nil || args.Import == "" {
+		return fail("no input.")
+	}
+	contents, err := base64.StdEncoding.DecodeString(args.Import)
+	if err != nil {
+		return fail("unable to decode settings file.")
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	scIface, exists := m.scInterfaces[interfaceID]
+	if !exists {
+		return fail(fmt.Sprintf("unable to find %s.", interfaceID))
+	}
+	if err := applyImportedConf(scIface, contents); err != nil {
+		return fail(err.Error())
+	}
+	return gokeenrestapimodels.Status{
+		Status: "message", Code: "75507472", Ident: "Wireguard::Interface",
+		Message: fmt.Sprintf("%q: imported settings.", interfaceID),
+	}
+}
+
+func applyImportedConf(scIface *MockScInterface, contents []byte) error {
+	cfg, err := ini.Load(contents)
+	if err != nil {
+		return err
+	}
+	iface, err := cfg.GetSection("Interface")
+	if err != nil {
+		return err
+	}
+	value := func(section *ini.Section, name string) string {
+		if key, err := section.GetKey(name); err == nil {
+			return key.String()
+		}
+		return ""
+	}
+	if address := value(iface, "Address"); address != "" {
+		scIface.IP.Address = address
+	}
+	asc := MockAsc{
+		Jc: value(iface, "Jc"), Jmin: value(iface, "Jmin"), Jmax: value(iface, "Jmax"),
+		S1: value(iface, "S1"), S2: value(iface, "S2"), S3: value(iface, "S3"), S4: value(iface, "S4"),
+		H1: value(iface, "H1"), H2: value(iface, "H2"), H3: value(iface, "H3"), H4: value(iface, "H4"),
+		I1: value(iface, "I1"), I2: value(iface, "I2"), I3: value(iface, "I3"), I4: value(iface, "I4"), I5: value(iface, "I5"),
+		HeaderProtectionKey: value(iface, "HeaderProtectionKey"),
+	}
+	for _, field := range []struct {
+		name string
+		dst  *MockRange
+	}{
+		{"ContentPaddingAddition", &asc.ContentPaddingAddition},
+		{"RekeyAfterTime", &asc.RekeyAfterTime},
+		{"RekeyTimeout", &asc.RekeyTimeout},
+		{"RejectAfterTime", &asc.RejectAfterTime},
+		{"KeepaliveTimeout", &asc.KeepaliveTimeout},
+		{"MaxHandshakeAttempts", &asc.MaxHandshakeAttempts},
+	} {
+		if raw := value(iface, field.name); raw != "" {
+			start, end, err := parseMockRange(raw)
+			if err != nil {
+				return fmt.Errorf("invalid %s value", field.name)
+			}
+			*field.dst = MockRange{Start: start, End: end}
+		}
+	}
+	asc.RandomTrailers = mockFlag(value(iface, "RandomTrailers"))
+	asc.DisableCookies = mockFlag(value(iface, "DisableCookies"))
+	scIface.Wireguard.Asc = asc
+
+	peers := []MockPeer{}
+	for _, section := range cfg.Sections() {
+		if section.Name() != "Peer" {
+			continue
+		}
+		peer := MockPeer{
+			Key:          value(section, "PublicKey"),
+			Endpoint:     value(section, "Endpoint"),
+			PresharedKey: value(section, "PresharedKey"),
+		}
+		if raw := value(section, "PersistentKeepalive"); raw != "" {
+			start, end, err := parseMockRange(raw)
+			if err != nil {
+				return fmt.Errorf("invalid PersistentKeepalive value")
+			}
+			peer.KeepaliveInterval = start
+			if end != start {
+				peer.KeepaliveIntervalEnd = end
+			}
+		}
+		for cidr := range strings.SplitSeq(value(section, "AllowedIPs"), ",") {
+			if cidr = strings.TrimSpace(cidr); cidr != "" {
+				peer.AllowedIPs = append(peer.AllowedIPs, parseCIDRToAllowedIP(cidr))
+			}
+		}
+		peers = append(peers, peer)
+	}
+	scIface.Wireguard.Peer = peers
+	return nil
+}
+
+func parseMockRange(raw string) (int, int, error) {
+	first, second, isRange := strings.Cut(raw, "-")
+	start, err := strconv.Atoi(strings.TrimSpace(first))
+	if err != nil {
+		return 0, 0, err
+	}
+	if !isRange {
+		return start, start, nil
+	}
+	end, err := strconv.Atoi(strings.TrimSpace(second))
+	return start, end, err
+}
+
+func mockFlag(raw string) bool {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "1", "true", "on", "yes":
+		return true
+	}
+	return false
 }
