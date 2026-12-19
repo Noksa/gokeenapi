@@ -23,10 +23,16 @@ Routes, the interface description and connection policies stay in place.
 DNS from the file is not applied.
 
 Supports standard WireGuard, AmneziaWG 1.0 (Jc, Jmin, Jmax, S1, S2, H1-H4),
-and AWG 2.0 (S3, S4, I1-I5) parameters.
+AWG 2.0 (S3, S4, I1-I5) and, on KeeneticOS 5.2+, AWG 3.1 parameters
+(HeaderProtectionKey, ContentPaddingAddition, RekeyAfterTime, RekeyTimeout,
+RejectAfterTime, KeepaliveTimeout, MaxHandshakeAttempts, RandomTrailers,
+DisableCookies) and PersistentKeepalive ranges such as 25-35. The import
+replaces the whole obfuscation block: AWG 3.1 fields missing from the file
+are removed from the interface.
 
 Use --dry-run to preview the visible diff without importing. The diff does
-not include the private key. Applying still sends the whole file.
+not include the private key and shows HeaderProtectionKey and PresharedKey
+only as SHA-256 fingerprints. Applying still sends the whole file.
 
 --ignore names fields that must stay as they are on the router. Those keys
 are removed from the file before import. Example: --ignore MTU,DNS

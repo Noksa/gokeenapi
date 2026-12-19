@@ -2,6 +2,7 @@ package gokeenrestapi
 
 import (
 	"encoding/base64"
+	"encoding/json"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -283,13 +284,13 @@ AllowedIPs = 0.0.0.0/0
 PersistentKeepalive = 25`)
 
 		// Visible fields match. Apply still imports the file: the private key is not on the router.
-		cmds, err := AwgConf.PlanUpdate(confPath, "Wireguard0")
+		request, err := AwgConf.PlanUpdate(confPath, "Wireguard0")
 		Expect(err).NotTo(HaveOccurred())
-		expectWireguardImport(cmds, "Wireguard0", confPath)
+		expectWireguardImport(request, "Wireguard0", confPath)
 		Expect(AwgConf.ConfigureOrUpdateInterface(confPath, "Wireguard0")).To(Succeed())
 	})
 
-	It("sends the conf file as one wireguard import", func() {
+	It("sends the conf file as one structured wireguard import", func() {
 		content := `[Interface]
 PrivateKey = cOFA+3p5IjkzIjkzIjkzIjkzIjkzIjkzIjkzIjkzIjk=
 Address = 172.20.5.67/32
@@ -304,9 +305,9 @@ AllowedIPs = 0.0.0.0/0
 PersistentKeepalive = 25
 `
 		confPath := createConfFile(content)
-		cmds, err := AwgConf.PlanUpdate(confPath, "Wireguard0")
+		request, err := AwgConf.PlanUpdate(confPath, "Wireguard0")
 		Expect(err).NotTo(HaveOccurred())
-		expectWireguardImport(cmds, "Wireguard0", confPath)
+		expectWireguardImport(request, "Wireguard0", confPath)
 		Expect(AwgConf.ConfigureOrUpdateInterface(confPath, "Wireguard0")).To(Succeed())
 	})
 
@@ -324,11 +325,10 @@ AllowedIPs = 0.0.0.0/0
 PersistentKeepalive = 25
 `
 		confPath := createConfFile(content)
-		cmds, err := AwgConf.PlanUpdate(confPath, "Wireguard0", "mtu")
+		request, err := AwgConf.PlanUpdate(confPath, "Wireguard0", "mtu")
 		Expect(err).NotTo(HaveOccurred())
-		Expect(cmds).To(HaveLen(1))
-		payload := strings.TrimPrefix(cmds[0].Parse, "interface Wireguard0 wireguard import ")
-		decoded, err := base64.StdEncoding.DecodeString(payload)
+		Expect(request.Interface).To(HaveKey("Wireguard0"))
+		decoded, err := base64.StdEncoding.DecodeString(request.Interface["Wireguard0"].Wireguard.Import.Import)
 		Expect(err).NotTo(HaveOccurred())
 		text := string(decoded)
 		Expect(strings.ToLower(text)).NotTo(ContainSubstring("mtu"))
@@ -342,12 +342,17 @@ PersistentKeepalive = 25
 	})
 })
 
-func expectWireguardImport(cmds []gokeenrestapimodels.ParseRequest, interfaceID, confPath string) {
+func expectWireguardImport(request gokeenrestapimodels.WireguardImportRequest, interfaceID, confPath string) {
 	body, err := os.ReadFile(confPath)
 	Expect(err).NotTo(HaveOccurred())
-	Expect(cmds).To(Equal([]gokeenrestapimodels.ParseRequest{{
-		Parse: "interface " + interfaceID + " wireguard import " + base64.StdEncoding.EncodeToString(body),
-	}}))
+	Expect(request).To(Equal(gokeenrestapimodels.WireguardImportRequest{
+		Interface: map[string]gokeenrestapimodels.WireguardImportTarget{
+			interfaceID: {Wireguard: gokeenrestapimodels.WireguardImportCommand{Import: gokeenrestapimodels.WireguardImportArgs{
+				Import:   base64.StdEncoding.EncodeToString(body),
+				Filename: filepath.Base(confPath),
+			}}},
+		},
+	}))
 }
 
 var _ = Describe("AWG AddInterface", func() {
@@ -579,6 +584,51 @@ PersistentKeepalive = 33`)
 		Expect(diff).To(ContainSubstring("+Address = 172.20.5.67/32"))
 	})
 
+	It("shows preshared keys only as fingerprints", func() {
+		const (
+			pskOld = "6NXHbhgDn/BXFh1PH4DU3Yx5JrJePe38sYwJyd2YoXg="
+			pskNew = "HxweHRwbGhkYFxYVFBMSERAPDg0MCwoJCAcGBQQDAgE="
+		)
+		if server != nil {
+			server.Close()
+		}
+		server = SetupMockRouterForTest(
+			WithScInterfaces(map[string]MockScInterface{
+				"Wireguard0": {
+					IP: MockIP{Address: "10.9.9.2/32"},
+					Wireguard: MockWireguard{Peer: []MockPeer{{
+						Key:          "ySQT/OAXa6htlgpxQLhFFjrVN/qlGoyEUNTAzYM9Fzs=",
+						Endpoint:     "148.253.214.56:1235",
+						PresharedKey: pskOld,
+						AllowedIPs:   []MockAllowedIP{{Address: "0.0.0.0", Mask: "0.0.0.0"}},
+					}}},
+				},
+			}),
+		)
+		conf := func(psk string) string {
+			return createConf(`[Interface]
+PrivateKey = abc
+Address = 10.9.9.2/32
+
+[Peer]
+PublicKey = ySQT/OAXa6htlgpxQLhFFjrVN/qlGoyEUNTAzYM9Fzs=
+PresharedKey = ` + psk + `
+Endpoint = 148.253.214.56:1235
+AllowedIPs = 0.0.0.0/0`)
+		}
+
+		diff, err := AwgConf.DiffUpdate(conf(pskNew), "Wireguard0")
+		Expect(err).NotTo(HaveOccurred())
+		Expect(diff).To(ContainSubstring("-PresharedKey = sha256:"))
+		Expect(diff).To(ContainSubstring("+PresharedKey = sha256:"))
+		Expect(diff).NotTo(ContainSubstring(pskOld))
+		Expect(diff).NotTo(ContainSubstring(pskNew))
+
+		diff, err = AwgConf.DiffUpdate(conf(pskOld), "Wireguard0")
+		Expect(err).NotTo(HaveOccurred())
+		Expect(diff).To(BeEmpty())
+	})
+
 	It("should fail for non-existent interface", func() {
 		confPath := createConf(`[Interface]
 PrivateKey = abc
@@ -595,5 +645,164 @@ Endpoint = x:1`)
 	It("should fail for empty conf path", func() {
 		_, err := AwgConf.DiffUpdate("", "Wireguard0")
 		Expect(err).To(HaveOccurred())
+	})
+})
+
+var _ = Describe("AWG on KeeneticOS 5.2", func() {
+	const (
+		peerKey = "ySQT/OAXa6htlgpxQLhFFjrVN/qlGoyEUNTAzYM9Fzs="
+		hpkOld  = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="
+		hpkNew  = "HxweHRwbGhkYFxYVFBMSERAPDg0MCwoJCAcGBQQDAgE="
+	)
+	var server *httptest.Server
+
+	awg31Asc := MockAsc{
+		Jc: "4", Jmin: "40", Jmax: "70", S1: "20", S2: "30", S3: "15", S4: "13",
+		H1: "100000-200000", H2: "300000-400000", H3: "500000-600000", H4: "700000-800000",
+		I1:                     "<r 50>",
+		HeaderProtectionKey:    hpkOld,
+		ContentPaddingAddition: MockRange{Start: 0, End: 16},
+		RekeyAfterTime:         MockRange{Start: 110, End: 130},
+		RekeyTimeout:           MockRange{Start: 5, End: 5},
+		RejectAfterTime:        MockRange{Start: 170, End: 190},
+		KeepaliveTimeout:       MockRange{Start: 9, End: 11},
+		MaxHandshakeAttempts:   MockRange{Start: 18, End: 22},
+		RandomTrailers:         true,
+	}
+
+	BeforeEach(func() {
+		server = SetupMockRouterForTest(
+			WithVersion("5.2.2"),
+			WithScInterfaces(map[string]MockScInterface{
+				"Wireguard0": {
+					Description: "AWG 3.1",
+					IP:          MockIP{Address: "10.254.254.2/32"},
+					Wireguard: MockWireguard{
+						Asc: awg31Asc,
+						Peer: []MockPeer{{
+							Key:                  peerKey,
+							Endpoint:             "192.0.2.1:51820",
+							KeepaliveInterval:    25,
+							KeepaliveIntervalEnd: 35,
+							AllowedIPs:           []MockAllowedIP{{Address: "192.0.2.1", Mask: "255.255.255.255"}},
+						}},
+					},
+				},
+			}),
+		)
+	})
+
+	AfterEach(func() {
+		if server != nil {
+			server.Close()
+		}
+	})
+
+	confWith := func(interfaceLines, keepalive string) string {
+		content := "[Interface]\nPrivateKey = cOFA+3p5IjkzIjkzIjkzIjkzIjkzIjkzIjkzIjkzIjk=\nAddress = 10.254.254.2/32\n" +
+			interfaceLines +
+			"\n[Peer]\nPublicKey = " + peerKey + "\nEndpoint = 192.0.2.1:51820\nAllowedIPs = 192.0.2.1/32\nPersistentKeepalive = " + keepalive + "\n"
+		path := filepath.Join(GinkgoT().TempDir(), "awg31.conf")
+		Expect(os.WriteFile(path, []byte(content), 0o600)).To(Succeed())
+		return path
+	}
+
+	awg2Lines := `Jc = 4
+Jmin = 40
+Jmax = 70
+S1 = 20
+S2 = 30
+S3 = 15
+S4 = 13
+H1 = 100000-200000
+H2 = 300000-400000
+H3 = 500000-600000
+H4 = 700000-800000
+I1 = <r 50>
+`
+	awg31Lines := awg2Lines + `HeaderProtectionKey = ` + hpkOld + `
+ContentPaddingAddition = 0-16
+RekeyAfterTime = 110-130
+RekeyTimeout = 5
+RejectAfterTime = 170-190
+KeepaliveTimeout = 9-11
+MaxHandshakeAttempts = 18-22
+RandomTrailers = 1
+DisableCookies = 0
+`
+
+	readRawAsc := func() (map[string]any, map[string]any) {
+		body, err := Common.ExecuteGetSubPath("/rci/show/sc/interface/Wireguard0")
+		Expect(err).NotTo(HaveOccurred())
+		var sc struct {
+			Wireguard struct {
+				Asc  map[string]any   `json:"asc"`
+				Peer []map[string]any `json:"peer"`
+			} `json:"wireguard"`
+		}
+		Expect(json.Unmarshal(body, &sc)).To(Succeed())
+		Expect(sc.Wireguard.Peer).To(HaveLen(1))
+		keepalive, _ := sc.Wireguard.Peer[0]["keepalive-interval"].(map[string]any)
+		return sc.Wireguard.Asc, keepalive
+	}
+
+	It("imports an AWG 3.1 conf onto an existing interface", func() {
+		updated := strings.ReplaceAll(awg31Lines, "Jc = 4", "Jc = 5")
+		updated = strings.ReplaceAll(updated, "RekeyAfterTime = 110-130", "RekeyAfterTime = 115-135")
+		updated = strings.ReplaceAll(updated, hpkOld, hpkNew)
+		confPath := confWith(updated, "25-40")
+
+		Expect(AwgConf.ConfigureOrUpdateInterface(confPath, "Wireguard0")).To(Succeed())
+
+		asc, keepalive := readRawAsc()
+		Expect(asc).To(HaveKeyWithValue("jc", BeNumerically("==", 5)))
+		Expect(asc).To(HaveKeyWithValue("header-protection-key", hpkNew))
+		Expect(asc).To(HaveKeyWithValue("rekey-after-time-start", BeNumerically("==", 115)))
+		Expect(asc).To(HaveKeyWithValue("rekey-after-time-end", BeNumerically("==", 135)))
+		Expect(keepalive).To(HaveKeyWithValue("interval", BeNumerically("==", 25)))
+		Expect(keepalive).To(HaveKeyWithValue("end-interval", BeNumerically("==", 40)))
+	})
+
+	It("returns the router's message when it rejects the import", func() {
+		if server != nil {
+			server.Close()
+		}
+		server = SetupMockRouterForTest(
+			WithScInterfaces(map[string]MockScInterface{"Wireguard0": {Wireguard: MockWireguard{Asc: awg31Asc}}}),
+			WithRciBody([]byte(`{"interface":{"Wireguard0":{"wireguard":{"import":{"status":[{"status":"error","code":"7471107","ident":"Command::Root","message":"invalid ASC parameters."}]}}}}}`)),
+		)
+		err := AwgConf.ConfigureOrUpdateInterface(confWith(awg31Lines, "25"), "Wireguard0")
+		Expect(err).To(MatchError(ContainSubstring("invalid ASC parameters")))
+	})
+
+	It("reads numeric ASC values and finds no change when the conf matches", func() {
+		diff, err := AwgConf.DiffUpdate(confWith(awg31Lines, "25-35"), "Wireguard0")
+		Expect(err).NotTo(HaveOccurred())
+		Expect(diff).To(BeEmpty())
+	})
+
+	It("shows AWG 3.1 fields and keepalive ranges in the diff without the raw header key", func() {
+		updated := strings.ReplaceAll(awg31Lines, "RekeyAfterTime = 110-130", "RekeyAfterTime = 115-135")
+		updated = strings.ReplaceAll(updated, hpkOld, hpkNew)
+		diff, err := AwgConf.DiffUpdate(confWith(updated, "25-40"), "Wireguard0")
+		Expect(err).NotTo(HaveOccurred())
+		Expect(diff).To(ContainSubstring("-RekeyAfterTime = 110-130"))
+		Expect(diff).To(ContainSubstring("+RekeyAfterTime = 115-135"))
+		Expect(diff).To(ContainSubstring("-PersistentKeepalive = 25-35"))
+		Expect(diff).To(ContainSubstring("+PersistentKeepalive = 25-40"))
+		Expect(diff).To(ContainSubstring("-HeaderProtectionKey = sha256:"))
+		Expect(diff).To(ContainSubstring("+HeaderProtectionKey = sha256:"))
+		Expect(diff).NotTo(ContainSubstring(hpkOld))
+		Expect(diff).NotTo(ContainSubstring(hpkNew))
+		Expect(diff).NotTo(ContainSubstring("RandomTrailers"))
+	})
+
+	It("shows AWG 3.1 fields as removed when the conf has only AWG 2.0 fields", func() {
+		diff, err := AwgConf.DiffUpdate(confWith(awg2Lines, "25-35"), "Wireguard0")
+		Expect(err).NotTo(HaveOccurred())
+		Expect(diff).To(ContainSubstring("-RekeyAfterTime = 110-130"))
+		Expect(diff).To(ContainSubstring("-RandomTrailers = 1"))
+		Expect(diff).To(ContainSubstring("-HeaderProtectionKey = sha256:"))
+		Expect(diff).NotTo(ContainSubstring("+RekeyAfterTime"))
 	})
 })

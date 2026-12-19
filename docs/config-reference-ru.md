@@ -160,7 +160,9 @@ AllowedIPs = 0.0.0.0/0
 | `--name` | ❌ (только `add-awg`) | Имя нового интерфейса. Генерируется автоматически, если не указано. |
 | `--interface-id` | ✅ (только `update-awg`) | ID существующего интерфейса для обновления. |
 | `--ignore` | ❌ (только `update-awg`) | Поля `.conf`, которые не менять. Без учёта регистра, через запятую. Пример: `MTU,Address,DNS`. Эти ключи удаляются перед импортом. |
-| `--dry-run` | ❌ (только `update-awg`) | Показать unified diff видимых полей интерфейса и не импортировать. Игнорируемых полей и приватного ключа в diff нет. Применение отправляет оставшийся файл. |
+| `--dry-run` | ❌ (только `update-awg`) | Показать unified diff видимых полей интерфейса и не импортировать. Игнорируемых полей и приватного ключа в diff нет; `HeaderProtectionKey` и `PresharedKey` показываются только как отпечатки SHA-256. Применение отправляет оставшийся файл. |
+
+Секция `[Interface]` может содержать и поля обфускации AmneziaWG: AWG 1.0 (`Jc`, `Jmin`, `Jmax`, `S1`, `S2`, `H1`–`H4`), AWG 2.0 (`S3`, `S4`, `I1`–`I5`; KeeneticOS 5.1+) и AWG 3.1 (`HeaderProtectionKey`, `ContentPaddingAddition`, `RekeyAfterTime`, `RekeyTimeout`, `RejectAfterTime`, `KeepaliveTimeout`, `MaxHandshakeAttempts`, `RandomTrailers`, `DisableCookies`; KeeneticOS 5.2+). На KeeneticOS 5.2 `PersistentKeepalive` может быть диапазоном, например `25-35`.
 
 ---
 

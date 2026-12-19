@@ -22,7 +22,7 @@ All tests use one mock at `pkg/gokeenrestapi/mock_router.go` (`MockRouter`).
 | `mock_router_handlers_core.go` | Auth, version, parse dispatch, system mode, running-config |
 | `mock_router_handlers_dns.go` | DNS records, object-groups, dns-proxy routes, components |
 | `mock_router_handlers_interface.go` | Interfaces, SC interfaces, hotspot, known hosts |
-| `mock_router_handlers_routes.go` | IP routes, AWG/WireGuard parse |
+| `mock_router_handlers_routes.go` | IP routes, AWG/WireGuard parse, structured `/rci/` WireGuard import (5.2 behavior) |
 | `test_helpers.go` | `SetupTestConfig`, `CleanupTestConfig` |
 
 ## Standard Setup

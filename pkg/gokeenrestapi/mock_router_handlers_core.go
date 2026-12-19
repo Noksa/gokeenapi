@@ -193,8 +193,17 @@ func (m *MockRouter) handleParse(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	var body json.RawMessage
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		http.Error(w, "Bad request", http.StatusBadRequest)
+		return
+	}
+	if r.URL.Path == "/rci/" && len(body) > 0 && body[0] == '{' {
+		m.handleStructuredRci(w, body)
+		return
+	}
 	var raw []json.RawMessage
-	if err := json.NewDecoder(r.Body).Decode(&raw); err != nil {
+	if err := json.Unmarshal(body, &raw); err != nil {
 		http.Error(w, "Bad request", http.StatusBadRequest)
 		return
 	}
