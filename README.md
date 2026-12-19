@@ -504,9 +504,9 @@ Adds a new WireGuard connection from a `.conf` file. Standard WireGuard, Amnezia
 
 *Aliases: `updateawg`, `uawg`*
 
-Replaces an existing WireGuard connection from a `.conf` file. The router imports the private key, address, MTU, obfuscation parameters and peers. Routes and connection policies on that interface stay. DNS from the file is not applied. `--ignore MTU,Address` drops those fields before import, so the router is not given a new value. `--dry-run` shows the visible diff, skips ignored fields, and does not include the private key.
+Replaces an existing WireGuard connection from a `.conf` file. The router imports the private key, address, MTU, obfuscation parameters and peers. Routes, the interface name and connection policies on that interface stay. DNS from the file is not applied. `--ignore MTU,Address` drops those fields before import, so the router is not given a new value. `--dry-run` shows the visible diff, skips ignored fields, and does not include the private key.
 
-AWG 3.1 files are supported on KeeneticOS 5.2 or later: `HeaderProtectionKey`, `ContentPaddingAddition`, `RekeyAfterTime`, `RekeyTimeout`, `RejectAfterTime`, `KeepaliveTimeout`, `MaxHandshakeAttempts`, `RandomTrailers`, `DisableCookies`, and ranges such as `PersistentKeepalive = 25-35`. The import replaces the whole obfuscation block, so a file without AWG 3.1 fields removes them from the interface. `--dry-run` shows `HeaderProtectionKey` and `PresharedKey` only as short SHA-256 fingerprints.
+AWG 3.1 files are supported on KeeneticOS 5.2 or later: `HeaderProtectionKey`, `ContentPaddingAddition`, `RekeyAfterTime`, `RekeyTimeout`, `RejectAfterTime`, `KeepaliveTimeout`, `MaxHandshakeAttempts`, `RandomTrailers`, `DisableCookies`, and ranges such as `PersistentKeepalive = 25-35`. The import replaces the whole obfuscation block, so a file without AWG 3.1 fields removes them from the interface. A file with no obfuscation fields at all leaves the current ones in place, so `update-awg` cannot turn an AWG interface into plain WireGuard. `--dry-run` shows `HeaderProtectionKey` and `PresharedKey` only as short SHA-256 fingerprints.
 
 ```shell
 ./gokeenapi update-awg --config my_config.yaml --conf-file <path-to-conf> --interface-id <interface-id>

@@ -349,10 +349,14 @@ func expectWireguardImport(request gokeenrestapimodels.WireguardImportRequest, i
 		Interface: map[string]gokeenrestapimodels.WireguardImportTarget{
 			interfaceID: {Wireguard: gokeenrestapimodels.WireguardImportCommand{Import: gokeenrestapimodels.WireguardImportArgs{
 				Import:   base64.StdEncoding.EncodeToString(body),
-				Filename: filepath.Base(confPath),
+				Filename: "",
 			}}},
 		},
 	}))
+	// An empty filename keeps the interface description; the key itself must be sent.
+	raw, err := json.Marshal(request)
+	Expect(err).NotTo(HaveOccurred())
+	Expect(string(raw)).To(ContainSubstring(`"filename":""`))
 }
 
 var _ = Describe("AWG AddInterface", func() {
@@ -745,6 +749,53 @@ DisableCookies = 0
 		keepalive, _ := sc.Wireguard.Peer[0]["keepalive-interval"].(map[string]any)
 		return sc.Wireguard.Asc, keepalive
 	}
+
+	readDescription := func(interfaceID string) string {
+		body, err := Common.ExecuteGetSubPath("/rci/show/sc/interface/" + interfaceID)
+		Expect(err).NotTo(HaveOccurred())
+		var sc struct {
+			Description string `json:"description"`
+		}
+		Expect(json.Unmarshal(body, &sc)).To(Succeed())
+		return sc.Description
+	}
+
+	It("keeps the interface description when importing a conf file", func() {
+		Expect(AwgConf.ConfigureOrUpdateInterface(confWith(awg31Lines, "25-35"), "Wireguard0")).To(Succeed())
+
+		Expect(readDescription("Wireguard0")).To(Equal("AWG 3.1"))
+	})
+
+	It("keeps the name given to a new interface after configuring it", func() {
+		confPath := confWith(awg31Lines, "25-35")
+		created, err := AwgConf.AddInterface(confPath, "MyVPN")
+		Expect(err).NotTo(HaveOccurred())
+		Expect(created.Created).To(Equal("Wireguard1"))
+
+		Expect(AwgConf.ConfigureOrUpdateInterface(confPath, created.Created)).To(Succeed())
+
+		Expect(readDescription(created.Created)).To(Equal("MyVPN"))
+	})
+
+	It("names a new interface after the conf file when no name is given", func() {
+		created, err := AwgConf.AddInterface(confWith(awg31Lines, "25-35"), "")
+		Expect(err).NotTo(HaveOccurred())
+
+		Expect(readDescription(created.Created)).To(Equal("awg31"))
+	})
+
+	It("keeps the current obfuscation when the conf has no AWG fields", func() {
+		confPath := confWith("", "25-35")
+		diff, err := AwgConf.DiffUpdate(confPath, "Wireguard0")
+		Expect(err).NotTo(HaveOccurred())
+		Expect(diff).To(BeEmpty())
+
+		Expect(AwgConf.ConfigureOrUpdateInterface(confPath, "Wireguard0")).To(Succeed())
+
+		asc, _ := readRawAsc()
+		Expect(asc).To(HaveKeyWithValue("jc", BeNumerically("==", 4)))
+		Expect(asc).To(HaveKeyWithValue("header-protection-key", hpkOld))
+	})
 
 	It("imports an AWG 3.1 conf onto an existing interface", func() {
 		updated := strings.ReplaceAll(awg31Lines, "Jc = 4", "Jc = 5")

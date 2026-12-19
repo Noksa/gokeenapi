@@ -51,7 +51,9 @@ type WireguardImportCommand struct {
 type WireguardImportArgs struct {
 	// Import is the base64-encoded .conf file
 	Import string `json:"import"`
-	// Filename is the .conf file name shown by the router
+	// Filename names the interface after the file (without ".conf"); an empty value keeps
+	// the current description. KeeneticOS 5.2 answers "no input" if the key is absent,
+	// so it must not be omitempty.
 	Filename string `json:"filename"`
 }
 

@@ -28,7 +28,8 @@ AWG 2.0 (S3, S4, I1-I5) and, on KeeneticOS 5.2+, AWG 3.1 parameters
 RejectAfterTime, KeepaliveTimeout, MaxHandshakeAttempts, RandomTrailers,
 DisableCookies) and PersistentKeepalive ranges such as 25-35. The import
 replaces the whole obfuscation block: AWG 3.1 fields missing from the file
-are removed from the interface.
+are removed from the interface. A file with no obfuscation fields at all
+leaves the current ones in place.
 
 Use --dry-run to preview the visible diff without importing. The diff does
 not include the private key and shows HeaderProtectionKey and PresharedKey

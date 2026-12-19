@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -311,10 +312,11 @@ func (m *MockRouter) importConf(interfaceID string, raw json.RawMessage) gokeenr
 		return gokeenrestapimodels.Status{Status: StatusError, Code: "7471107", Ident: "Command::Root", Message: message}
 	}
 	var args struct {
-		Import   string `json:"import"`
-		Filename string `json:"filename"`
+		Import   string  `json:"import"`
+		Filename *string `json:"filename"`
 	}
-	if err := json.Unmarshal(raw, &args); err != nil || args.Import == "" {
+	// KeeneticOS 5.2 answers "no input" when filename is absent; an empty one keeps the description.
+	if err := json.Unmarshal(raw, &args); err != nil || args.Import == "" || args.Filename == nil {
 		return fail("no input.")
 	}
 	contents, err := base64.StdEncoding.DecodeString(args.Import)
@@ -330,10 +332,82 @@ func (m *MockRouter) importConf(interfaceID string, raw json.RawMessage) gokeenr
 	if err := applyImportedConf(scIface, contents); err != nil {
 		return fail(err.Error())
 	}
+	if *args.Filename != "" {
+		m.setDescriptionLocked(interfaceID, importedDescription(*args.Filename))
+	}
 	return gokeenrestapimodels.Status{
 		Status: "message", Code: "75507472", Ident: "Wireguard::Interface",
 		Message: fmt.Sprintf("%q: imported settings.", interfaceID),
 	}
+}
+
+// importedDescription mirrors the router: an imported file names the interface without ".conf".
+func importedDescription(filename string) string {
+	return strings.TrimSuffix(filename, ".conf")
+}
+
+// setDescriptionLocked sets the interface description in both views. Callers hold m.mu.
+func (m *MockRouter) setDescriptionLocked(interfaceID, description string) {
+	if scIface, ok := m.scInterfaces[interfaceID]; ok {
+		scIface.Description = description
+	}
+	if iface, ok := m.interfaces[interfaceID]; ok {
+		iface.Description = description
+	}
+}
+
+// handleWireguardImportCreate handles POST /rci/interface/wireguard/import (add-awg):
+// it creates the next free WireguardN, named after filename, from the .conf file.
+func (m *MockRouter) handleWireguardImportCreate(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var request gokeenrestapimodels.Import
+	if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+		http.Error(w, "Bad request", http.StatusBadRequest)
+		return
+	}
+	fail := func(message string) {
+		m.encodeJSON(w, map[string]any{"status": []gokeenrestapimodels.Status{
+			{Status: StatusError, Code: "7471107", Ident: "Command::Root", Message: message},
+		}})
+	}
+	contents, err := base64.StdEncoding.DecodeString(request.Import)
+	if err != nil || request.Import == "" {
+		fail("no input.")
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	id := ""
+	for n := 0; id == ""; n++ {
+		candidate := fmt.Sprintf("Wireguard%d", n)
+		_, inShow := m.interfaces[candidate]
+		_, inSc := m.scInterfaces[candidate]
+		if !inShow && !inSc {
+			id = candidate
+		}
+	}
+	scIface := &MockScInterface{Wireguard: MockWireguard{Peer: []MockPeer{}}}
+	if err := applyImportedConf(scIface, contents); err != nil {
+		fail(err.Error())
+		return
+	}
+	description := importedDescription(request.Filename)
+	scIface.Description = description
+	m.scInterfaces[id] = scIface
+	m.interfaces[id] = &MockInterface{
+		ID: id, Type: InterfaceTypeWireguard, Description: description, Address: scIface.IP.Address,
+		Connected: StateDisconnected, Link: StateDown, State: StateDown,
+	}
+	m.encodeJSON(w, map[string]any{
+		"created": id,
+		"status": []gokeenrestapimodels.Status{{
+			Status: "message", Code: "75507472", Ident: "Wireguard::Interface",
+			Message: fmt.Sprintf("%q: imported settings.", id),
+		}},
+	})
 }
 
 func applyImportedConf(scIface *MockScInterface, contents []byte) error {
@@ -382,7 +456,11 @@ func applyImportedConf(scIface *MockScInterface, contents []byte) error {
 	}
 	asc.RandomTrailers = mockFlag(value(iface, "RandomTrailers"))
 	asc.DisableCookies = mockFlag(value(iface, "DisableCookies"))
-	scIface.Wireguard.Asc = asc
+	// The router replaces the whole ASC block, unless the file has no AWG field at all:
+	// then the current obfuscation stays.
+	if confHasAnyASC(iface) {
+		scIface.Wireguard.Asc = asc
+	}
 
 	peers := []MockPeer{}
 	for _, section := range cfg.Sections() {
@@ -413,6 +491,14 @@ func applyImportedConf(scIface *MockScInterface, contents []byte) error {
 	}
 	scIface.Wireguard.Peer = peers
 	return nil
+}
+
+func confHasAnyASC(iface *ini.Section) bool {
+	return slices.ContainsFunc([]string{
+		"Jc", "Jmin", "Jmax", "S1", "S2", "S3", "S4", "H1", "H2", "H3", "H4", "I1", "I2", "I3", "I4", "I5",
+		"HeaderProtectionKey", "ContentPaddingAddition", "RekeyAfterTime", "RekeyTimeout", "RejectAfterTime",
+		"KeepaliveTimeout", "MaxHandshakeAttempts", "RandomTrailers", "DisableCookies",
+	}, iface.HasKey)
 }
 
 func parseMockRange(raw string) (int, int, error) {
