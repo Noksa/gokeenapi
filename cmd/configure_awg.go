@@ -29,7 +29,9 @@ RejectAfterTime, KeepaliveTimeout, MaxHandshakeAttempts, RandomTrailers,
 DisableCookies) and PersistentKeepalive ranges such as 25-35. The import
 replaces the whole obfuscation block: AWG 3.1 fields missing from the file
 are removed from the interface. A file with no obfuscation fields at all
-leaves the current ones in place.
+leaves the current ones in place. On firmware before 5.2 the command stops
+before importing AWG 3.1 fields or keepalive ranges, which that firmware
+would silently drop; remove them or pass them to --ignore.
 
 Use --dry-run to preview the visible diff without importing. The diff does
 not include the private key and shows HeaderProtectionKey and PresharedKey

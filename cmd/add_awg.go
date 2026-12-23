@@ -21,6 +21,10 @@ This command creates and configures a new WireGuard interface using a standard
 WireGuard configuration file. The interface is automatically configured, enabled,
 and brought up after creation.
 
+Standard WireGuard, AmneziaWG 1.0/2.0 and AWG 3.1 files are supported.
+AWG 3.1 fields and PersistentKeepalive ranges need KeeneticOS 5.2+; on older
+firmware the command stops before creating the interface.
+
 The .conf file should contain standard WireGuard configuration:
   [Interface]
   PrivateKey = ...

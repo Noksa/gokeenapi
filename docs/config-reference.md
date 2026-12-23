@@ -162,7 +162,7 @@ AllowedIPs = 0.0.0.0/0
 | `--ignore` | ❌ (`update-awg` only) | Comma-separated conf fields to leave unchanged, case-insensitive. Example: `MTU,Address,DNS`. Those keys are removed before import. |
 | `--dry-run` | ❌ (`update-awg` only) | Print a unified diff of the visible interface fields and do not import. Ignored fields and the private key are not in the diff; `HeaderProtectionKey` and `PresharedKey` appear only as SHA-256 fingerprints. Applying still sends the remaining file. |
 
-The `[Interface]` section may also hold AmneziaWG obfuscation fields: AWG 1.0 (`Jc`, `Jmin`, `Jmax`, `S1`, `S2`, `H1`–`H4`), AWG 2.0 (`S3`, `S4`, `I1`–`I5`; KeeneticOS 5.1+) and AWG 3.1 (`HeaderProtectionKey`, `ContentPaddingAddition`, `RekeyAfterTime`, `RekeyTimeout`, `RejectAfterTime`, `KeepaliveTimeout`, `MaxHandshakeAttempts`, `RandomTrailers`, `DisableCookies`; KeeneticOS 5.2+). On KeeneticOS 5.2, `PersistentKeepalive` may be a range such as `25-35`. `update-awg` keeps the interface name; a file with no obfuscation fields leaves the current ones on the interface.
+The `[Interface]` section may also hold AmneziaWG obfuscation fields: AWG 1.0 (`Jc`, `Jmin`, `Jmax`, `S1`, `S2`, `H1`–`H4`), AWG 2.0 (`S3`, `S4`, `I1`–`I5`; KeeneticOS 5.1+) and AWG 3.1 (`HeaderProtectionKey`, `ContentPaddingAddition`, `RekeyAfterTime`, `RekeyTimeout`, `RejectAfterTime`, `KeepaliveTimeout`, `MaxHandshakeAttempts`, `RandomTrailers`, `DisableCookies`; KeeneticOS 5.2+). On KeeneticOS 5.2, `PersistentKeepalive` may be a range such as `25-35`. On older firmware, `add-awg` and `update-awg` refuse AWG 3.1 fields and keepalive ranges. `update-awg` keeps the interface name; a file with no obfuscation fields leaves the current ones on the interface.
 
 ---
 
