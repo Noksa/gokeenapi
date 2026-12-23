@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/go-resty/resty/v2"
@@ -22,6 +23,9 @@ import (
 // errNDW4NotStarted means the router advertised x-ndw4-interactive but did not
 // return a challenge. The caller takes a new session and uses x-ndw2.
 var errNDW4NotStarted = errors.New("keenetic ndw4 challenge was not started")
+
+// noAuthCookieKey marks one request that must not inherit the cached session cookie.
+type noAuthCookieKey struct{}
 
 type keeneticCaller func(ctx context.Context, method, path string, body any, cookie string) (*resty.Response, error)
 
@@ -121,7 +125,7 @@ func ndw2Login(ctx context.Context, call keeneticCaller, login, password, realm,
 	if err != nil {
 		return fmt.Errorf("authentication request failed: %w", err)
 	}
-	if response != nil && response.StatusCode() == http.StatusUnauthorized {
+	if response == nil || response.StatusCode() < 200 || response.StatusCode() >= 300 {
 		return errors.New("authentication failed: verify your login and password")
 	}
 	return nil
@@ -156,31 +160,24 @@ func ndw4Login(ctx context.Context, call keeneticCaller, login, password, cookie
 	if err != nil {
 		return err
 	}
-	if _, ok := fields["error"]; ok {
+	if ndw4Rejected(fields) {
 		return errors.New("authentication failed: verify your login and password")
 	}
 	var saltB64, combinedNonce string
 	if err := json.Unmarshal(fields["salt"], &saltB64); err != nil {
-		return errNDW4NotStarted
-	}
-	if err := json.Unmarshal(fields["nonce"], &combinedNonce); err != nil {
-		return errNDW4NotStarted
-	}
-	if !strings.HasPrefix(combinedNonce, clientNonce) {
 		return errors.New("authentication failed: verify your login and password")
 	}
-	iterRaw := strings.Trim(string(fields["iter"]), `"`)
-	memRaw := strings.Trim(string(fields["memcost"]), `"`)
-	var iter, memory uint64
-	if _, err := fmt.Sscanf(iterRaw, "%d", &iter); err != nil || iter < 1 || iter > 64 {
-		return fmt.Errorf("router sent an unusable ndw4 iteration count")
+	if err := json.Unmarshal(fields["nonce"], &combinedNonce); err != nil || !strings.HasPrefix(combinedNonce, clientNonce) {
+		return errors.New("authentication failed: verify your login and password")
 	}
-	if _, err := fmt.Sscanf(memRaw, "%d", &memory); err != nil || memory < 8 || memory > 262144 {
-		return fmt.Errorf("router sent an unusable ndw4 memory cost")
+	iterRaw, iter, ok := ndw4Uint(fields["iter"], 1, 64)
+	memRaw, memory, memOK := ndw4Uint(fields["memcost"], 8, 262144)
+	if !ok || !memOK {
+		return errors.New("authentication failed: verify your login and password")
 	}
 	salt, err := decodeBase64(saltB64)
 	if err != nil || len(salt) != 16 {
-		return errNDW4NotStarted
+		return errors.New("authentication failed: verify your login and password")
 	}
 
 	salted := argon2.IDKey([]byte(password), salt, uint32(iter), uint32(memory), 1, 64)
@@ -200,6 +197,12 @@ func ndw4Login(ctx context.Context, call keeneticCaller, login, password, cookie
 	}
 	if response == nil {
 		return errors.New("no response from router")
+	}
+	if refreshed := sessionCookie(response); refreshed != "" {
+		cookie = refreshed
+		if err := remember(cookie); err != nil {
+			return fmt.Errorf("failed to save auth cookie: %w", err)
+		}
 	}
 	proofFields, err := ndw4Data(response)
 	if err != nil {
@@ -234,6 +237,37 @@ func ndw4Login(ctx context.Context, call keeneticCaller, login, password, cookie
 		}
 	}
 	return nil
+}
+
+func ndw4Rejected(fields map[string]json.RawMessage) bool {
+	for _, key := range []string{"error", "e"} {
+		raw, ok := fields[key]
+		if !ok {
+			continue
+		}
+		var text string
+		if err := json.Unmarshal(raw, &text); err != nil || text != "" {
+			return true
+		}
+	}
+	return false
+}
+
+func ndw4Uint(raw json.RawMessage, min, max uint64) (string, uint32, bool) {
+	text := strings.Trim(string(raw), `"`)
+	if text == "" {
+		return "", 0, false
+	}
+	for _, r := range text {
+		if r < '0' || r > '9' {
+			return "", 0, false
+		}
+	}
+	value, err := strconv.ParseUint(text, 10, 32)
+	if err != nil || value < min || value > max {
+		return "", 0, false
+	}
+	return text, uint32(value), true
 }
 
 func ndw4Data(response *resty.Response) (map[string]json.RawMessage, error) {

@@ -1,6 +1,7 @@
 package gokeenrestapi
 
 import (
+	"context"
 	"crypto/hmac"
 	"encoding/base64"
 	"encoding/json"
@@ -48,6 +49,51 @@ var _ = Describe("Keenetic HTTP login", func() {
 
 		Expect(Common.performAuth(resty.New().SetBaseURL(server.URL))).To(Succeed())
 		Expect(router.ndw2Posts).To(Equal(1))
+	})
+
+	It("does not retry x-ndw2 when phase 1 returns an error object", func() {
+		router := newAuthRouter("rejected", "password")
+		server := httptest.NewServer(router)
+		DeferCleanup(server.Close)
+		SetupTestConfig(server.URL)
+
+		err := Common.performAuth(resty.New().SetBaseURL(server.URL))
+		Expect(err).To(MatchError(ContainSubstring("authentication failed")))
+		Expect(router.ndw2Posts).To(BeZero())
+	})
+
+	It("sends the x-ndw2 fallback with an empty cookie", func() {
+		var fallbackCookie *string
+		calls := 0
+		err := authenticateRouter(context.Background(), "old-session", "admin", "password", func(_ context.Context, method, _ string, body any, cookie string) (*resty.Response, error) {
+			calls++
+			payload, _ := body.(map[string]string)
+			if method == http.MethodGet && calls > 1 {
+				seen := cookie
+				fallbackCookie = &seen
+			}
+			rec := httptest.NewRecorder()
+			if payload["nonce"] != "" && payload["proof"] == "" {
+				rec.WriteHeader(http.StatusUnauthorized)
+			} else if method == http.MethodGet {
+				http.SetCookie(rec, &http.Cookie{Name: "session", Value: "next"})
+				rec.Header().Set("X-Ndm-Realm", "Keenetic Giga")
+				rec.Header().Set("X-Ndm-Challenge", "challenge-token")
+				rec.Header().Add("WWW-Authenticate", `x-ndw4-interactive endpoint="/auth"`)
+				rec.WriteHeader(http.StatusUnauthorized)
+			} else if payload["password"] == ndw2Password("admin", "password", "Keenetic Giga", "challenge-token") {
+				rec.WriteHeader(http.StatusOK)
+			} else {
+				rec.WriteHeader(http.StatusUnauthorized)
+			}
+			res := rec.Result()
+			defer res.Body.Close()
+			_, _ = io.ReadAll(res.Body)
+			return &resty.Response{RawResponse: res}, nil
+		}, func(string) error { return nil })
+		Expect(err).NotTo(HaveOccurred())
+		Expect(fallbackCookie).NotTo(BeNil())
+		Expect(*fallbackCookie).To(BeEmpty())
 	})
 
 	It("does not retry x-ndw2 after a wrong x-ndw4 proof", func() {
@@ -113,6 +159,10 @@ func (r *authRouter) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		if payload["proof"] == "" && payload["signature-proof"] == "" {
 			if r.mode == "fallback" {
 				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			if r.mode == "rejected" {
+				writeNDW4(w, map[string]string{"e": "unknown login"})
 				return
 			}
 			session := r.startNDW4(payload["nonce"])

@@ -184,9 +184,11 @@ func (c *keeneticCommon) performAuth(client *resty.Client) error {
 		return err
 	}
 	return authenticateRouter(context.Background(), current, config.Cfg.Keenetic.Login, config.Cfg.Keenetic.Password, func(ctx context.Context, method, path string, body any, cookie string) (*resty.Response, error) {
-		request := client.R().SetContext(ctx)
-		if cookie != "" {
-			// This request only. OnBeforeRequest leaves a cookie that is already set.
+		request := client.R()
+		if cookie == "" {
+			request.SetContext(context.WithValue(ctx, noAuthCookieKey{}, true))
+		} else {
+			request.SetContext(ctx)
 			request.Header.Set("Cookie", cookie)
 		}
 		if body != nil {
@@ -484,6 +486,10 @@ func (c *keeneticCommon) GetApiClient() (*resty.Client, error) {
 		// Inject the auth cookie per-request so concurrent callers never race on
 		// the shared client.Header map.
 		client.OnBeforeRequest(func(_ *resty.Client, req *resty.Request) error {
+			if req.Context().Value(noAuthCookieKey{}) != nil {
+				req.Header.Del("Cookie")
+				return nil
+			}
 			if req.Header.Get("Cookie") != "" {
 				return nil
 			}

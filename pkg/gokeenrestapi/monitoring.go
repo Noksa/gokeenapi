@@ -273,9 +273,7 @@ func (s *MonitoringSession) send(request *resty.Request, method, path string, bo
 
 func (s *MonitoringSession) authenticate(ctx context.Context) error {
 	err := authenticateRouter(ctx, s.cookie, s.connection.Login, s.connection.Password, func(ctx context.Context, method, path string, body any, cookie string) (*resty.Response, error) {
-		if cookie != "" {
-			s.cookie = cookie
-		}
+		s.cookie = cookie
 		return s.send(s.client.R().SetContext(ctx), method, path, body)
 	}, func(cookie string) error {
 		s.cookie = cookie
