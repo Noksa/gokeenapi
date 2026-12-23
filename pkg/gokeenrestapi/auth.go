@@ -6,18 +6,19 @@ import (
 	"crypto/md5"
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/sha3"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash"
 	"net/http"
 	"strconv"
 	"strings"
 
 	"github.com/go-resty/resty/v2"
 	"golang.org/x/crypto/argon2"
-	"golang.org/x/crypto/sha3"
 )
 
 // errNDW4NotStarted means the router advertised x-ndw4-interactive but did not
@@ -208,7 +209,7 @@ func ndw4Login(ctx context.Context, call keeneticCaller, login, password, cookie
 	if err != nil {
 		return errors.New("authentication failed: verify your login and password")
 	}
-	if _, ok := proofFields["error"]; ok {
+	if ndw4Rejected(proofFields) {
 		return errors.New("authentication failed: verify your login and password")
 	}
 	var signatureB64 string
@@ -230,6 +231,12 @@ func ndw4Login(ctx context.Context, call keeneticCaller, login, password, cookie
 	}
 	if response == nil || response.StatusCode() < 200 || response.StatusCode() >= 300 {
 		return errors.New("authentication failed: verify your login and password")
+	}
+	if response.Header().Get("X-Ndm-Data") != "" {
+		fields, err := ndw4Data(response)
+		if err != nil || ndw4Rejected(fields) {
+			return errors.New("authentication failed: verify your login and password")
+		}
 	}
 	if refreshed := sessionCookie(response); refreshed != "" {
 		if err := remember(refreshed); err != nil {
@@ -271,17 +278,21 @@ func ndw4Uint(raw json.RawMessage, min, max uint64) (string, uint32, bool) {
 }
 
 func ndw4Data(response *resty.Response) (map[string]json.RawMessage, error) {
+	// Intermediate 401 responses carry the next step of the login handshake.
+	if response.StatusCode() != http.StatusUnauthorized && (response.StatusCode() < 200 || response.StatusCode() >= 300) {
+		return nil, errors.New("authentication failed: unexpected router response")
+	}
 	encoded := response.Header().Get("X-Ndm-Data")
 	if encoded == "" {
 		return nil, errNDW4NotStarted
 	}
 	raw, err := decodeBase64(encoded)
 	if err != nil || len(raw) == 0 {
-		return nil, errNDW4NotStarted
+		return nil, errors.New("invalid router authentication challenge")
 	}
 	fields := map[string]json.RawMessage{}
 	if err := json.Unmarshal(raw, &fields); err != nil {
-		return nil, errNDW4NotStarted
+		return nil, errors.New("invalid router authentication challenge")
 	}
 	return fields, nil
 }
@@ -296,15 +307,14 @@ func ndw4Proof(clientKey, storedKey []byte, message string) string {
 }
 
 func hmacSHA3(key []byte, message string) []byte {
-	mac := hmac.New(sha3.New512, key)
+	mac := hmac.New(func() hash.Hash { return sha3.New512() }, key)
 	_, _ = mac.Write([]byte(message))
 	return mac.Sum(nil)
 }
 
 func sha3Sum(value []byte) []byte {
-	hash := sha3.New512()
-	_, _ = hash.Write(value)
-	return hash.Sum(nil)
+	sum := sha3.Sum512(value)
+	return sum[:]
 }
 
 func decodeBase64(value string) ([]byte, error) {

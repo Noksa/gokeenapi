@@ -13,6 +13,10 @@ import (
 // GET requests return 401 with authentication challenge headers.
 // POST requests validate credentials and return 200 on success.
 func (m *MockRouter) handleAuth(w http.ResponseWriter, r *http.Request) {
+	if m.httpAuth != nil {
+		m.handleHTTPAuth(w, r)
+		return
+	}
 	m.mu.RLock()
 	realm := m.authRealm
 	challenge := m.authChallenge

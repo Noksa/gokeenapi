@@ -35,6 +35,8 @@ Names and aliases are defined in `cmd/constants.go`. Always add both `CmdXxx` (k
 
 `PersistentPreRunE` in `cmd/root.go` skips config load and auth for `completion`, `help`, `scheduler`, `exporter`, and `version`.
 
+CLI and isolated monitoring sessions share `authenticateRouter`: negotiate `x-ndw4` when advertised; use `x-ndw2` directly otherwise. Only an absent initial `X-Ndm-Data` challenge permits a fresh cookie-free session for `x-ndw2`. Malformed challenges, router errors, or rejected proofs stop authentication. Intermediate HTTP 401 responses carry handshake steps; the completed login requires a 2xx response. Existing login/password settings apply to both schemes.
+
 Route and DNS-routing commands take the interface from the YAML config, not from a CLI argument. `add-awg` / `update-awg` take `--conf-file` (and `update-awg` requires `--interface-id`).
 
 `update-awg` is implemented in `cmd/configure_awg.go` (historical filename). Do not add a second `update_awg.go`.

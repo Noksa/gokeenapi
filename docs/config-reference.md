@@ -29,6 +29,8 @@ Required by every command.
 | `tls_skip_verify` | bool | ❌ | `false` | Disable TLS certificate verification for the router connection only. External URL lists still require valid certificates. Enable when the router uses a self-signed certificate. |
 | `timeout` | duration | ❌ | `30s` | HTTP request timeout for router API calls. Increase for routers with large IP route tables where requests (e.g. fetching static routes) exceed the default. Accepts Go duration strings: `30s`, `1m`, `2m`. |
 
+The CLI and exporter negotiate `x-ndw4` or `x-ndw2` automatically using `login` and `password`. If an advertised `x-ndw4` handshake does not start, the client opens a fresh session without the previous cookie and uses `x-ndw2`. Rejected or malformed handshakes fail without trying the other scheme. No authentication-mode setting is required.
+
 ---
 
 ## `dataDir` — Data directory
