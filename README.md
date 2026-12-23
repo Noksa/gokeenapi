@@ -127,6 +127,10 @@ All configuration options can be set via environment variables:
 
 > **Security recommendation**: Store credentials using environment variables instead of writing them directly into the config file. Config files stored with world-readable permissions (e.g. `0644`) will trigger a runtime warning. Restrict permissions with `chmod 600 config.yaml` and use `GOKEENAPI_KEENETIC_LOGIN` / `GOKEENAPI_KEENETIC_PASSWORD` to pass credentials. Add `config.yaml` and `config_*.yaml` to your `.gitignore` to prevent accidental commits (the project's default `.gitignore` already includes these patterns).
 
+### Router Authentication
+
+The CLI and Prometheus exporter support both Keenetic HTTP login schemes (`x-ndw4` and `x-ndw2`) with the same configured login and password. When the router advertises `x-ndw4`, the client completes that handshake. If the router does not start it, the client opens a fresh session without the previous cookie and uses `x-ndw2`. A rejected or malformed handshake stops the login; it is not retried with the other scheme. No configuration change is needed.
+
 ### TLS Certificate Verification
 
 When connecting to a router over HTTPS with a self-signed certificate, set `tls_skip_verify: true` under the `keenetic` key:

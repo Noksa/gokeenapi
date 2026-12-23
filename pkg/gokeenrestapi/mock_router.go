@@ -159,6 +159,7 @@ type MockRouter struct {
 	routes                  []MockRoute
 	dnsRecords              map[string]string
 	hotspotDevices          []MockHost
+	httpAuth                *mockHTTPAuth
 	authRealm               string
 	authChallenge           string
 	sessionCookie           string
