@@ -2,8 +2,6 @@ package gokeenrestapi
 
 import (
 	"context"
-	"crypto/md5"
-	"crypto/sha256"
 	"crypto/tls"
 	"encoding/json"
 	"errors"
@@ -274,37 +272,24 @@ func (s *MonitoringSession) send(request *resty.Request, method, path string, bo
 }
 
 func (s *MonitoringSession) authenticate(ctx context.Context) error {
-	response, err := s.send(s.client.R().SetContext(ctx), http.MethodGet, "/auth", nil)
-	if err != nil {
-		return err
-	}
-	if response.StatusCode() == http.StatusOK {
+	err := authenticateRouter(ctx, s.cookie, s.connection.Login, s.connection.Password, func(ctx context.Context, method, path string, body any, cookie string) (*resty.Response, error) {
+		if cookie != "" {
+			s.cookie = cookie
+		}
+		return s.send(s.client.R().SetContext(ctx), method, path, body)
+	}, func(cookie string) error {
+		s.cookie = cookie
 		return nil
-	}
-	if response.StatusCode() != http.StatusUnauthorized {
-		return monitoringHTTPError(response)
-	}
-	realm, challenge := response.Header().Get("x-ndm-realm"), response.Header().Get("x-ndm-challenge")
-	cookie, _, _ := strings.Cut(response.Header().Get("Set-Cookie"), ";")
-	if realm == "" || challenge == "" || !strings.Contains(cookie, "=") {
-		return errors.New("incomplete router authentication challenge")
-	}
-	s.cookie = cookie
-	response, err = s.send(s.client.R().SetContext(ctx), http.MethodPost, "/auth", map[string]string{"login": s.connection.Login, "password": monitoringPassword(s.connection.Login, s.connection.Password, realm, challenge)})
+	})
 	if err != nil {
-		return err
-	}
-	if response.StatusCode() < 200 || response.StatusCode() >= 300 {
 		s.cookie = ""
-		return fmt.Errorf("router authentication failed (HTTP %d)", response.StatusCode())
+		return err
 	}
 	return nil
 }
 
 func monitoringPassword(login, password, realm, challenge string) string {
-	md5Hash := md5.Sum([]byte(login + ":" + realm + ":" + password)) //nolint:gosec // Keenetic challenge-response protocol.
-	shaHash := sha256.Sum256(fmt.Appendf(nil, "%s%x", challenge, md5Hash))
-	return fmt.Sprintf("%x", shaHash)
+	return ndw2Password(login, password, realm, challenge)
 }
 
 // Requests returns the total number of HTTP attempts, including authentication.

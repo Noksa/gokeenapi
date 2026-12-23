@@ -2,10 +2,8 @@ package gokeenrestapi
 
 import (
 	"context"
-	"crypto/md5"
 	"crypto/sha256"
 	"crypto/tls"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,7 +12,6 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"strings"
 	"sync"
 	"time"
 
@@ -180,73 +177,23 @@ func (c *keeneticCommon) writeAuthCookie(cookie string) error {
 	return nil
 }
 
-// performAuth handles the actual authentication process with a specific client
+// performAuth handles the actual authentication process with a specific client.
 func (c *keeneticCommon) performAuth(client *resty.Client) error {
-	response, err := client.R().Get("/auth")
+	current, err := c.getAuthCookie()
 	if err != nil {
-		return fmt.Errorf("failed to connect to router: %w", err)
+		return err
 	}
-
-	if response == nil {
-		return errors.New("no response from router")
-	}
-
-	switch response.StatusCode() {
-	case http.StatusUnauthorized:
-		realm := response.Header().Get("x-ndm-realm")
-		token := response.Header().Get("x-ndm-challenge")
-		setCookieStr := response.Header().Get("set-cookie")
-		setCookieStrSplitted := strings.Split(setCookieStr, ";")
-		cookieToSet := setCookieStrSplitted[0]
-
-		if err := c.writeAuthCookie(cookieToSet); err != nil {
-			return fmt.Errorf("failed to save auth cookie: %w", err)
+	return authenticateRouter(context.Background(), current, config.Cfg.Keenetic.Login, config.Cfg.Keenetic.Password, func(ctx context.Context, method, path string, body any, cookie string) (*resty.Response, error) {
+		request := client.R().SetContext(ctx)
+		if cookie != "" {
+			// This request only. OnBeforeRequest leaves a cookie that is already set.
+			request.Header.Set("Cookie", cookie)
 		}
-
-		secondRequest := client.R()
-		md5Hash := md5.New()
-		if _, err := fmt.Fprintf(md5Hash, "%v:%v:%v", config.Cfg.Keenetic.Login, realm, config.Cfg.Keenetic.Password); err != nil {
-			return fmt.Errorf("failed to create MD5 hash: %w", err)
+		if body != nil {
+			request.SetBody(body)
 		}
-		md5HashArg := md5Hash.Sum(nil)
-		md5HashStr := hex.EncodeToString(md5HashArg)
-
-		sha256Hash := sha256.New()
-		if _, err := fmt.Fprintf(sha256Hash, "%v%v", token, md5HashStr); err != nil {
-			return fmt.Errorf("failed to create SHA256 hash: %w", err)
-		}
-		sha256HashArg := sha256Hash.Sum(nil)
-		sha256HashStr := hex.EncodeToString(sha256HashArg)
-
-		secondRequest.SetBody(struct {
-			Login    string `json:"login"`
-			Password string `json:"password"`
-		}{
-			Login:    config.Cfg.Keenetic.Login,
-			Password: sha256HashStr,
-		})
-
-		// Set the cookie on this request only; the shared client cookie is
-		// refreshed via OnBeforeRequest in GetApiClient to avoid races.
-		secondRequest.Header.Set("Cookie", cookieToSet)
-
-		response, err = secondRequest.Post("/auth")
-		if err != nil {
-			return fmt.Errorf("authentication request failed: %w", err)
-		}
-
-		if response.StatusCode() == http.StatusUnauthorized {
-			return errors.New("authentication failed: verify your login and password")
-		}
-
-	case http.StatusOK, http.StatusCreated, http.StatusAccepted:
-		return nil
-
-	default:
-		return fmt.Errorf("router unavailable (status: %d %s)", response.StatusCode(), response.Status())
-	}
-
-	return nil
+		return request.Execute(method, path)
+	}, c.writeAuthCookie)
 }
 
 // Ping checks if the router is reachable by attempting a simple GET request
