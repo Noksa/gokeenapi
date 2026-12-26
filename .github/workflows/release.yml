@@ -13,8 +13,28 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  draft:
+    name: Verify Release Draft
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      release_id: ${{ steps.draft.outputs.release_id }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Verify matching draft and notes
+        id: draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          release_id="$(bash scripts/publish_release.sh check)"
+          echo "release_id=$release_id" >> "$GITHUB_OUTPUT"
+
   build:
     name: Build ${{ matrix.goos }}/${{ matrix.goarch }}
+    needs: draft
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -54,22 +74,14 @@ jobs:
           retention-days: 1
 
   release:
-    name: Create Release
-    needs: [build]
+    name: Publish Release Draft
+    needs: [draft, build, docker]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      - name: Compute version
-        id: meta
-        run: |
-          version="${GITHUB_REF_NAME#v}"
-          echo "version=${version}" >> "$GITHUB_OUTPUT"
-          if [[ "$version" =~ -(alpha|beta|rc) ]]; then
-            echo "is_prerelease=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "is_prerelease=false" >> "$GITHUB_OUTPUT"
-          fi
+      - name: Checkout
+        uses: actions/checkout@v6
 
       - name: Download binary artifacts
         uses: actions/download-artifact@v4
@@ -78,22 +90,15 @@ jobs:
           pattern: binary-*
           merge-multiple: true
 
-      - name: Verify archives
-        run: |
-          echo "Release archives:"
-          ls -lh generated/*.tar.gz
-
-      - name: Create Release
-        uses: softprops/action-gh-release@v2
-        with:
-          files: generated/*.tar.gz
-          prerelease: ${{ steps.meta.outputs.is_prerelease == 'true' }}
-          generate_release_notes: true
+      - name: Upload archives and publish the verified draft
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_ID: ${{ needs.draft.outputs.release_id }}
+        run: bash scripts/publish_release.sh "$RELEASE_ID"
 
   docker:
     name: Build and Push Docker Image
+    needs: draft
     runs-on: ubuntu-latest
     permissions:
       contents: read

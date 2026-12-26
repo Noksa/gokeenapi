@@ -13,7 +13,7 @@ Go version and local make targets: `tech.md`.
 | File | Trigger | Role |
 |------|---------|------|
 | `.github/workflows/ci.yml` | push/PR to `main`, `master`, `develop` | Parallel `build`, `lint`, `test`, `security` |
-| `.github/workflows/release.yml` | push of `v*` tags | Cross-compile 6 binaries, GitHub release, multi-arch Docker push |
+| `.github/workflows/release.yml` | push of `v*` tags | Verify the draft, cross-compile 6 binaries, push the multi-arch Docker image, publish the draft |
 
 ## CI jobs (`ci.yml`)
 
@@ -147,9 +147,11 @@ Run `make lint` and `make test` (or `make test-ci`) before pushing.
 
 ## Release workflow notes
 
-`release.yml` builds `linux/darwin/windows` × `amd64/arm64` via `make binaries TARGET=os/arch`, then:
-
-- GitHub release with `generated/*.tar.gz` (`softprops/action-gh-release@v2`)
-- Docker Hub image `noksa/gokeenapi` for `linux/amd64,linux/arm64` (`docker/build-push-action@v6`)
+`release.yml` requires exactly one GitHub release draft for the tag, with notes and
+the exact tagged commit as its target. After that check, it builds
+`linux/darwin/windows` × `amd64/arm64` via `make binaries TARGET=os/arch` and
+pushes the multi-arch Docker image via `docker/build-push-action@v6`. Once both
+jobs succeed, `scripts/publish_release.sh` uploads the six archives to the
+verified draft ID and publishes it with the existing title and notes.
 
 Do not fold image push into CI. Tags (`stable`, `X.Y.Z`, `X.Y`, prerelease behavior): `release-procedure.md`.

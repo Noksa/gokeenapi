@@ -14,63 +14,42 @@ CI workflow conventions: `github-actions-workflow.md`. Local checks: `tech.md`.
 - Minor (`v1.X+1.0`): significant new feature sets or API changes
 - Never bump manually — determine from commits since last tag
 
-## Step 1 — Gather changes since last release
+## Step 1 — Review the exact release commit
+
+Fetch `main`, identify the previous published release, and review the full
+commit range and diff through the commit you intend to tag.
 
 ```bash
-# Find latest tag
-gh release list --limit 3
-
-# List commits since that tag
-git log <last-tag>..HEAD --oneline
-```
-
-For each commit, check the diff if needed:
-```bash
-git show <sha> --stat
-```
-
-Before pushing a release tag, wait for the CI run on the exact `main` commit
-to pass. Its `security` job scans the built Docker image with Trivy and fails
-on `CRITICAL` vulnerabilities. Review any behavior changes for the release
-notes before tagging.
-
-```bash
-gh run list --workflow=ci.yml --commit <main-sha> --limit 1
+git fetch origin main
+gh release list --exclude-drafts --limit 3
+git log <previous-tag>..<release-sha> --oneline
+git diff --stat <previous-tag>..<release-sha>
+gh run list --workflow=ci.yml --branch main --commit <release-sha> --limit 1
 gh run watch <ci-run-id> --exit-status
 ```
 
-## Step 2 — Push the tag
+CI must pass on that exact `main` commit, including the Trivy security check.
+
+## Step 2 — Prepare and verify the release draft
+
+**Required before pushing any release tag.** Create or update the GitHub
+release draft for the version. Its target must be the exact commit SHA to tag,
+and its notes must cover all changes shipping since the previous release.
+If the release SHA changes, review the range again and refresh both the
+draft target and its notes. Review the saved draft against that range before
+pushing the tag.
+
+Write the notes to a temporary file and pass it with `--notes-file`.
 
 ```bash
-git tag v<X.Y.Z> && git push origin v<X.Y.Z>
+# Create a draft for a new version.
+gh release create <version> --draft --target <release-sha> --title <version> --notes-file <notes-file>
+
+# Refresh a draft that already exists.
+gh release edit <version> --draft --target <release-sha> --title <version> --notes-file <notes-file>
+
+gh release view <version> --json tagName,isDraft,targetCommitish,body
 ```
-
-The release workflow (`.github/workflows/release.yml`) triggers automatically on `v*` tags.
-It uses Go 1.26, builds binaries for 6 platform/arch combinations (`make binaries TARGET=os/arch`),
-creates a GitHub release with auto-generated notes, and builds + pushes a multi-arch Docker image
-(`linux/amd64` + `linux/arm64`) to Docker Hub.
-
-**Docker tags produced per release:**
-
-| Tag | Example | When |
-|-----|---------|------|
-| `stable` | `noksa/gokeenapi:stable` | Every non-prerelease tag |
-| `X.Y.Z` | `noksa/gokeenapi:1.7.1` | Every tag |
-| `X.Y` | `noksa/gokeenapi:1.7` | Every tag |
-
-Prerelease tags (`v1.7.2-beta.1`, `-rc.1`, etc.) produce only the version tag — `stable` is skipped.
-
-## Step 3 — Wait for the workflow to complete
-
-```bash
-# Get the run ID
-gh run list --workflow=release.yml --limit 1 --json databaseId --jq '.[0].databaseId'
-
-# Watch until done
-gh run watch <run-id> --exit-status
-```
-
-## Step 4 — Write pretty release notes
 
 Fetch the previous release notes as style reference:
 ```bash
@@ -107,26 +86,46 @@ Rules:
 - Bug fixes are bullet points: `- **Component** — description`
 - Breaking changes: list them explicitly or write `None.`
 
-## Step 5 — Update the release
+## Step 3 — Push the tag
 
-Write notes to a temp file, update via `--notes-file`, then delete the file:
+Push only after the CI and draft checks above pass.
 
 ```bash
-# Write to temp file (NEVER use heredoc/echo pipe)
-# Use fsWrite tool to create the file, then:
-gh release edit v<X.Y.Z> --title "v<X.Y.Z>" --notes-file release_notes_vX.Y.Z.md
-
-# Clean up
-rm release_notes_vX.Y.Z.md
+git tag <version> <release-sha>
+git push origin refs/tags/<version>
 ```
+
+The `v*` tag triggers `.github/workflows/release.yml`. It validates the draft,
+builds the six binary archives with Go 1.26 and pushes the multi-arch Docker
+image. Once the archives are built and the image push succeeds, it uploads the
+archives to the verified draft and publishes it with its prepared notes.
+
+**Docker tags produced per release:**
+
+| Tag | Example | When |
+|-----|---------|------|
+| `stable` | `noksa/gokeenapi:stable` | Every non-prerelease tag |
+| `X.Y.Z` | `noksa/gokeenapi:1.7.1` | Every stable tag |
+| `X.Y` | `noksa/gokeenapi:1.7` | Every stable tag |
+
+Prerelease tags such as `v1.7.2-beta.1` produce only the full version tag.
+
+## Step 4 — Verify publication
+
+```bash
+gh run list --workflow=release.yml --commit <release-sha> --limit 1
+gh run watch <release-run-id> --exit-status
+gh release view <version> --json isDraft,body,assets
+docker buildx imagetools inspect noksa/gokeenapi:<image-version>
+```
+
+Check that the published release has the prepared notes and all six archives,
+and that the image contains both `linux/amd64` and `linux/arm64`.
 
 ## Checklist
 
-- [ ] `make lint` passes locally
-- [ ] `make test` passes locally  
-- [ ] All changes pushed to `main`
-- [ ] CI on the exact `main` commit passed, including `security`
-- [ ] Tag pushed: `git tag vX.Y.Z && git push origin vX.Y.Z`
-- [ ] Workflow completed successfully: `gh run watch <id> --exit-status`
-- [ ] Docker image verified: `docker buildx imagetools inspect noksa/gokeenapi:X.Y.Z` (should show `linux/amd64` + `linux/arm64`)
-- [ ] Release notes updated with pretty format matching v1.7.0/v1.7.1 style
+- [ ] `make lint` and `make test` pass locally.
+- [ ] CI is green on the exact `main` commit selected for this release.
+- [ ] Before pushing the tag, verify the draft version, exact target SHA, and notes covering the full release range.
+- [ ] Push the tag for the verified SHA and wait for the release workflow.
+- [ ] Verify the published notes, six archives, and both Docker image platforms.
