@@ -1,6 +1,7 @@
 package gokeenrestapi
 
 import (
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -86,6 +87,29 @@ var _ = Describe("CheckComponentInstalled", func() {
 		Expect(err).NotTo(HaveOccurred())
 		Expect(installed).To(BeEmpty())
 	})
+})
+
+var _ = Describe("CheckComponentInstalled with an unreadable catalog", func() {
+	DescribeTable("should report a catalog read error",
+		func(status int, body, detail string) {
+			server := SetupMockRouterForTest(WithComponentsResponse(status, body))
+			DeferCleanup(CleanupTestConfig)
+			DeferCleanup(server.Close)
+
+			installed, err := Checks.CheckComponentInstalled("wireguard")
+			Expect(err).To(MatchError(ContainSubstring("failed to fetch component list")))
+			Expect(err).To(MatchError(ContainSubstring(detail)))
+			Expect(installed).To(BeEmpty())
+		},
+		Entry("HTTP failure with a catalog-shaped body", http.StatusServiceUnavailable,
+			`{"component":{"wireguard":{"installed":"yes"}}}`, "HTTP 503"),
+		Entry("empty body", http.StatusNoContent, "", "empty response body"),
+		Entry("malformed JSON", http.StatusOK, `{"component":`, "invalid catalog JSON"),
+		Entry("missing component map", http.StatusOK, `{"error":"unavailable"}`, "expected a non-empty component object"),
+		Entry("null component map", http.StatusOK, `{"component":null}`, "expected a non-empty component object"),
+		Entry("empty component map", http.StatusOK, `{"component":{}}`, "expected a non-empty component object"),
+		Entry("component is an array", http.StatusOK, `{"component":[]}`, "invalid catalog JSON"),
+	)
 })
 
 var _ = Describe("CheckAWGInterfaceExistsFromConfFile", func() {

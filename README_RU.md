@@ -504,6 +504,8 @@ groups:
 ./gokeenapi add-awg --config my_config.yaml --conf-file <путь-к-conf> --name МойСуперИнтерфейс
 ```
 
+Если список компонентов роутера не удалось прочитать, `add-awg` завершится с ошибкой `failed to fetch component list`. Команда предложит установить **WireGuard VPN**, только если список успешно прочитан и компонента в нём нет или у него не указана установленная версия.
+
 #### `update-awg`
 
 *Псевдонимы: `updateawg`, `uawg`*

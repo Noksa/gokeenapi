@@ -55,6 +55,13 @@ func (m *MockRouter) handleComponentsList(w http.ResponseWriter, r *http.Request
 		return
 	}
 
+	if m.componentsStatus != 0 {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(m.componentsStatus)
+		_, _ = w.Write([]byte(m.componentsBody))
+		return
+	}
+
 	m.mu.RLock()
 	components := make(map[string]gokeenrestapimodels.Component, len(m.components))
 	maps.Copy(components, m.components)

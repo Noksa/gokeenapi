@@ -504,6 +504,8 @@ Adds a new WireGuard connection from a `.conf` file. Standard WireGuard, Amnezia
 ./gokeenapi add-awg --config my_config.yaml --conf-file <path-to-conf> --name MySuperInterface
 ```
 
+If the router's component list cannot be read, `add-awg` stops with `failed to fetch component list`. It prompts you to install **WireGuard VPN** only when a valid list shows that the component is missing or has no installed version.
+
 #### `update-awg`
 
 *Aliases: `updateawg`, `uawg`*
