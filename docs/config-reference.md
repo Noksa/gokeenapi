@@ -143,6 +143,8 @@ dns:
 
 ## `add-awg` / `update-awg` — WireGuard commands
 
+Before creating an interface, `add-awg` checks the router's component list. An unreadable list causes `failed to fetch component list`. A valid list with no WireGuard entry or no installed version triggers the prompt to install **WireGuard VPN**.
+
 These commands do not read any command-specific section from the config file. They require only the `keenetic` connection block. The WireGuard configuration is supplied via the `--conf-file` CLI flag, which points to a standard WireGuard `.conf` file:
 
 ```ini

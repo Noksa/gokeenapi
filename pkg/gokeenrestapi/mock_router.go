@@ -171,6 +171,8 @@ type MockRouter struct {
 	version                 string
 	rciBodyOverride         []byte
 	components              map[string]gokeenrestapimodels.Component
+	componentsStatus        int
+	componentsBody          string
 	monitoringResponses     map[string]MockMonitoringResponse
 	monitoringObserver      func(string, string)
 	monitoringLogin         string
@@ -274,6 +276,14 @@ func WithComponents(components map[string]gokeenrestapimodels.Component) MockRou
 	return func(m *MockRouter) {
 		m.components = make(map[string]gokeenrestapimodels.Component)
 		maps.Copy(m.components, components)
+	}
+}
+
+// WithComponentsResponse overrides the component catalog response.
+func WithComponentsResponse(status int, body string) MockRouterOption {
+	return func(m *MockRouter) {
+		m.componentsStatus = status
+		m.componentsBody = body
 	}
 }
 
