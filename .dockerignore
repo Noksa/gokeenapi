@@ -10,6 +10,3 @@
 !cmd/
 !internal/
 !pkg/
-
-# Cyber script (used in Dockerfile)
-!.cyber.sh

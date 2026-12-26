@@ -24,7 +24,7 @@ make test-ci                 # what CI runs: race + randomized + cover; needs Do
 ```
 
 - Go **1.26** (`go.mod`). Do not edit `go.mod` by hand — `go get` / `go mod tidy`.
-- `make lint` needs a local `golangci-lint` (CI pins **v2.12**). First `make` curl-fetches gitignored `.cyber.sh`.
+- `make lint` needs a local `golangci-lint` (CI pins **v2.12**). Make and the project scripts use the checked-in `scripts/theme.sh`.
 - **`make build` is lint + multi-arch `docker buildx --push` to `noksa/gokeenapi`. Do not run it for a local binary.** Use `go build .` or `make binaries`. Local image only: `make docker-build-test` → `gokeenapi-test:local`.
 
 `docker_*_test.go` at repo root skip if the daemon is down. Temp dirs are created under `$HOME` (Colima). CI test job requires Docker Buildx.
@@ -53,6 +53,7 @@ One mock: `pkg/gokeenrestapi/mock_router.go` plus `mock_router_handlers_*.go`. E
 
 ## Git / docs
 
+- **Before pushing any release tag**, verify that a GitHub release draft for that version targets the exact commit to be tagged and that its notes cover every change shipping since the previous release. Refresh the draft if the release commit changes. Follow [release-procedure.md](.kiro/steering/release-procedure.md).
 - `custom/` is gitignored (local operator data, not public API). `config.yaml` and `config_*.yaml` are ignored; `config_example.yaml` is tracked. `generated/` is release output.
 - Commits: Conventional Commits (`feat`/`fix`/`refactor`/`docs`/`test`/`chore`/`ci`).
 - Command/alias/flag, env var, or `pkg/config` schema changes: update `product.md` plus the matching human docs (both languages).

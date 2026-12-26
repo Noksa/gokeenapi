@@ -15,19 +15,13 @@ define run_ginkgo
 	@go run github.com/onsi/ginkgo/v2/ginkgo $(GINKGO_FLAGS) $(if $(2),--focus "$(2)",) $(1)
 endef
 
-# Cyberpunk DevOps Theme - cache library locally for performance
-CYBER_CACHE := .cyber.sh
-CYBER_URL := https://raw.githubusercontent.com/Noksa/install-scripts/main/cyberpunk.sh
-
-# Fetch cyberpunk library once (cached)
-$(CYBER_CACHE):
-	@curl -s $(CYBER_URL) > $(CYBER_CACHE)
+CYBER_THEME := scripts/theme.sh
 
 ##@ General
 
 .PHONY: help
-help: $(CYBER_CACHE) ## Display this help
-	@source $(CYBER_CACHE) && { \
+help: $(CYBER_THEME) ## Display this help
+	@source "$(CYBER_THEME)" && { \
 		echo ""; \
 		echo -e "$${CYBER_D}╔═══════════════════════════════════════════════════════════════╗$${CYBER_X}"; \
 		echo -e "$${CYBER_D}║$${CYBER_X}  $${CYBER_M}⚡$${CYBER_X} $${CYBER_B}$${CYBER_C}GOKEENAPI$${CYBER_X}"; \
@@ -39,8 +33,8 @@ help: $(CYBER_CACHE) ## Display this help
 ##@ Development
 
 .PHONY: lint
-lint: $(CYBER_CACHE) ## Run linter via scripts/check.sh
-	@source $(CYBER_CACHE) && { \
+lint: $(CYBER_THEME) ## Run linter via scripts/check.sh
+	@source "$(CYBER_THEME)" && { \
 		echo ""; \
 		echo -e "$${CYBER_D}╔═══════════════════════════════════════════════════════════════╗$${CYBER_X}"; \
 		echo -e "$${CYBER_D}║$${CYBER_X}  $${CYBER_M}🔍$${CYBER_X} $${CYBER_B}$${CYBER_C}CODE ANALYSIS$${CYBER_X}"; \
@@ -53,8 +47,8 @@ lint: $(CYBER_CACHE) ## Run linter via scripts/check.sh
 ##@ Testing
 
 .PHONY: test
-test: $(CYBER_CACHE) ## Run tests
-	@source $(CYBER_CACHE) && { \
+test: $(CYBER_THEME) ## Run tests
+	@source "$(CYBER_THEME)" && { \
 		echo ""; \
 		echo -e "$${CYBER_D}╔═══════════════════════════════════════════════════════════════╗$${CYBER_X}"; \
 		echo -e "$${CYBER_D}║$${CYBER_X}  $${CYBER_M}🧪$${CYBER_X} $${CYBER_B}$${CYBER_C}RUNNING TESTS$${CYBER_X}"; \
@@ -62,11 +56,11 @@ test: $(CYBER_CACHE) ## Run tests
 		cyber_step "Executing test suite..."; \
 	}
 	$(call run_ginkgo,./...)
-	@source $(CYBER_CACHE) && cyber_ok "All tests passed"
+	@source "$(CYBER_THEME)" && cyber_ok "All tests passed"
 
 .PHONY: test-short
-test-short: $(CYBER_CACHE) ## Run tests (short mode, skip slow tests)
-	@source $(CYBER_CACHE) && { \
+test-short: $(CYBER_THEME) ## Run tests (short mode, skip slow tests)
+	@source "$(CYBER_THEME)" && { \
 		echo ""; \
 		echo -e "${CYBER_D}╔═══════════════════════════════════════════════════════════════╗${CYBER_X}"; \
 		echo -e "${CYBER_D}║${CYBER_X}  ${CYBER_M}🧪${CYBER_X} ${CYBER_B}${CYBER_C}RUNNING TESTS (SHORT)${CYBER_X}"; \
@@ -74,11 +68,11 @@ test-short: $(CYBER_CACHE) ## Run tests (short mode, skip slow tests)
 		cyber_step "Executing short test suite..."; \
 	}
 	$(call run_ginkgo,--short ./...)
-	@source $(CYBER_CACHE) && cyber_ok "Short tests passed"
+	@source "$(CYBER_THEME)" && cyber_ok "Short tests passed"
 
 .PHONY: test-focus
-test-focus: $(CYBER_CACHE) ## Run focused tests (FOCUS="pattern")
-	@source $(CYBER_CACHE) && { \
+test-focus: $(CYBER_THEME) ## Run focused tests (FOCUS="pattern")
+	@source "$(CYBER_THEME)" && { \
 		echo ""; \
 		echo -e "${CYBER_D}╔═══════════════════════════════════════════════════════════════╗${CYBER_X}"; \
 		echo -e "${CYBER_D}║${CYBER_X}  ${CYBER_M}🔎${CYBER_X} ${CYBER_B}${CYBER_C}RUNNING FOCUSED TESTS${CYBER_X}"; \
@@ -86,11 +80,11 @@ test-focus: $(CYBER_CACHE) ## Run focused tests (FOCUS="pattern")
 		cyber_step "Focus: $(FOCUS)"; \
 	}
 	$(call run_ginkgo,./...,$(FOCUS))
-	@source $(CYBER_CACHE) && cyber_ok "Focused tests passed"
+	@source "$(CYBER_THEME)" && cyber_ok "Focused tests passed"
 
 .PHONY: test-coverage
-test-coverage: $(CYBER_CACHE) ## Run tests with coverage
-	@source $(CYBER_CACHE) && { \
+test-coverage: $(CYBER_THEME) ## Run tests with coverage
+	@source "$(CYBER_THEME)" && { \
 		echo ""; \
 		echo -e "$${CYBER_D}╔═══════════════════════════════════════════════════════════════╗$${CYBER_X}"; \
 		echo -e "$${CYBER_D}║$${CYBER_X}  $${CYBER_M}📊$${CYBER_X} $${CYBER_B}$${CYBER_C}TEST COVERAGE$${CYBER_X}"; \
@@ -99,11 +93,11 @@ test-coverage: $(CYBER_CACHE) ## Run tests with coverage
 	}
 	$(call run_ginkgo,--cover --coverprofile=coverage.out ./...)
 	@go tool cover -html=coverage.out -o coverage.html
-	@source $(CYBER_CACHE) && cyber_ok "Coverage report generated: coverage.html"
+	@source "$(CYBER_THEME)" && cyber_ok "Coverage report generated: coverage.html"
 
 .PHONY: test-ci
-test-ci: $(CYBER_CACHE) ## Run tests in CI (race + randomized + reports)
-	@source $(CYBER_CACHE) && { \
+test-ci: $(CYBER_THEME) ## Run tests in CI (race + randomized + reports)
+	@source "$(CYBER_THEME)" && { \
 		echo ""; \
 		echo -e "${CYBER_D}╔═══════════════════════════════════════════════════════════════╗${CYBER_X}"; \
 		echo -e "${CYBER_D}║${CYBER_X}  ${CYBER_M}🏗️${CYBER_X} ${CYBER_B}${CYBER_C}CI TEST SUITE${CYBER_X}"; \
@@ -113,13 +107,13 @@ test-ci: $(CYBER_CACHE) ## Run tests in CI (race + randomized + reports)
 	@go run github.com/onsi/ginkgo/v2/ginkgo -r --race --trace \
 		--randomize-all --keep-going --cover --coverprofile=cover.out \
 		--json-report=report.json ./...
-	@source $(CYBER_CACHE) && cyber_ok "CI tests passed"
+	@source "$(CYBER_THEME)" && cyber_ok "CI tests passed"
 
 ##@ Build
 
 .PHONY: build
-build: $(CYBER_CACHE) lint ## Build Docker image (includes linting) — TAG=<tag> (default: stable)
-	@source $(CYBER_CACHE) && { \
+build: $(CYBER_THEME) lint ## Build Docker image (includes linting) — TAG=<tag> (default: stable)
+	@source "$(CYBER_THEME)" && { \
 		echo ""; \
 		echo -e "$${CYBER_D}╔═══════════════════════════════════════════════════════════════╗$${CYBER_X}"; \
 		echo -e "$${CYBER_D}║$${CYBER_X}  $${CYBER_M}🔨$${CYBER_X} $${CYBER_B}$${CYBER_C}BUILD$${CYBER_X}"; \
@@ -132,8 +126,8 @@ build: $(CYBER_CACHE) lint ## Build Docker image (includes linting) — TAG=<tag
 	@TAG=$(TAG) ./scripts/build.sh
 
 .PHONY: binaries
-binaries: $(CYBER_CACHE) ## Build release binaries (VERSION=<version>, TARGET=os/arch)
-	@source $(CYBER_CACHE) && { \
+binaries: $(CYBER_THEME) ## Build release binaries (VERSION=<version>, TARGET=os/arch)
+	@source "$(CYBER_THEME)" && { \
 		echo ""; \
 		echo -e "$${CYBER_D}╔═══════════════════════════════════════════════════════════════╗$${CYBER_X}"; \
 		echo -e "$${CYBER_D}║$${CYBER_X}  $${CYBER_M}📦$${CYBER_X} $${CYBER_B}$${CYBER_C}RELEASE BINARIES$${CYBER_X}"; \
@@ -148,8 +142,8 @@ binaries: $(CYBER_CACHE) ## Build release binaries (VERSION=<version>, TARGET=os
 ##@ Docker
 
 .PHONY: docker-build-test
-docker-build-test: $(CYBER_CACHE) ## Build Docker image for testing (no push)
-	@source $(CYBER_CACHE) && { \
+docker-build-test: $(CYBER_THEME) ## Build Docker image for testing (no push)
+	@source "$(CYBER_THEME)" && { \
 		echo ""; \
 		echo -e "$${CYBER_D}╔═══════════════════════════════════════════════════════════════╗$${CYBER_X}"; \
 		echo -e "$${CYBER_D}║$${CYBER_X}  $${CYBER_M}🐳$${CYBER_X} $${CYBER_B}$${CYBER_C}DOCKER BUILD$${CYBER_X}"; \
@@ -162,45 +156,39 @@ docker-build-test: $(CYBER_CACHE) ## Build Docker image for testing (no push)
 		--build-arg GOKEENAPI_VERSION=test \
 		--build-arg GOKEENAPI_BUILDDATE="$$(date)" \
 		-f Dockerfile .
-	@source $(CYBER_CACHE) && cyber_ok "Docker image built successfully"
+	@source "$(CYBER_THEME)" && cyber_ok "Docker image built successfully"
 
 ##@ Local exporter monitoring
 
 export EXPORTER_CONFIG EXPORTER_PROJECT EXPORTER_PORT PROMETHEUS_PORT GRAFANA_PORT
 
 .PHONY: exporter-local-up
-exporter-local-up: $(CYBER_CACHE) ## Start local Grafana/Prometheus/exporter (EXPORTER_CONFIG=path)
+exporter-local-up: $(CYBER_THEME) ## Start local Grafana/Prometheus/exporter (EXPORTER_CONFIG=path)
 	@bash "$(ROOT_DIR)/scripts/exporter_local.sh" up
 
 .PHONY: exporter-local-down
-exporter-local-down: $(CYBER_CACHE) ## Stop local monitoring, preserve history
+exporter-local-down: $(CYBER_THEME) ## Stop local monitoring, preserve history
 	@bash "$(ROOT_DIR)/scripts/exporter_local.sh" down
 
 .PHONY: exporter-local-logs
-exporter-local-logs: $(CYBER_CACHE) ## Follow local monitoring logs
+exporter-local-logs: $(CYBER_THEME) ## Follow local monitoring logs
 	@bash "$(ROOT_DIR)/scripts/exporter_local.sh" logs
 
 .PHONY: exporter-local-status
-exporter-local-status: $(CYBER_CACHE) ## Show local monitoring service status
+exporter-local-status: $(CYBER_THEME) ## Show local monitoring service status
 	@bash "$(ROOT_DIR)/scripts/exporter_local.sh" status
 
 ##@ Maintenance
 
 .PHONY: tidy
-tidy: $(CYBER_CACHE) ## Run go mod tidy
-	@source $(CYBER_CACHE) && cyber_step "Running go mod tidy..."
+tidy: $(CYBER_THEME) ## Run go mod tidy
+	@source "$(CYBER_THEME)" && cyber_step "Running go mod tidy..."
 	@go mod tidy
-	@source $(CYBER_CACHE) && cyber_ok "Tidy complete"
-
-.PHONY: cyber-update
-cyber-update: ## Update cached cyberpunk theme library
-	@rm -f $(CYBER_CACHE)
-	@curl -s $(CYBER_URL) > $(CYBER_CACHE)
-	@source $(CYBER_CACHE) && cyber_ok "Cyberpunk theme updated"
+	@source "$(CYBER_THEME)" && cyber_ok "Tidy complete"
 
 .PHONY: clean
-clean: $(CYBER_CACHE) ## Clean build artifacts and caches
-	@source $(CYBER_CACHE) && { \
+clean: $(CYBER_THEME) ## Clean build artifacts and caches
+	@source "$(CYBER_THEME)" && { \
 		echo ""; \
 		echo -e "$${CYBER_Y}╔═══════════════════════════════════════════════════════════════╗$${CYBER_X}"; \
 		echo -e "$${CYBER_Y}║$${CYBER_X}  $${CYBER_Y}🧹 CLEANING BUILD ARTIFACTS$${CYBER_X}"; \
@@ -209,4 +197,4 @@ clean: $(CYBER_CACHE) ## Clean build artifacts and caches
 	}
 	@rm -f coverage.out coverage.html
 	@rm -f gokeenapi gokeenapiw
-	@source $(CYBER_CACHE) && cyber_ok "Clean complete"
+	@source "$(CYBER_THEME)" && cyber_ok "Clean complete"
