@@ -55,4 +55,6 @@ prerelease=false
 if [[ "${tag#v}" =~ -(alpha|beta|rc) ]]; then
   prerelease=true
 fi
-gh api "$repo/releases/$release_id" --method PATCH -F draft=false -F "prerelease=$prerelease" --jq .html_url
+# Include the tag name so the release update keeps the draft associated with it.
+gh api "$repo/releases/$release_id" --method PATCH \
+  -f "tag_name=$tag" -F draft=false -F "prerelease=$prerelease" --jq .html_url
