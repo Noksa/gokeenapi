@@ -446,6 +446,11 @@ var _ = Describe("Scheduler", func() {
 	})
 
 	Describe("executeCommandsForConfig", func() {
+		BeforeEach(func() {
+			// Covered test binaries re-exec themselves in these specs.
+			GinkgoT().Setenv("GOCOVERDIR", GinkgoT().TempDir())
+		})
+
 		It("stops waiting for a retry when the scheduler is cancelled", func() {
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
@@ -501,6 +506,11 @@ var _ = Describe("Scheduler", func() {
 	})
 
 	Describe("executeTask parallel error aggregation", func() {
+		BeforeEach(func() {
+			// Covered test binaries re-exec themselves in these specs.
+			GinkgoT().Setenv("GOCOVERDIR", GinkgoT().TempDir())
+		})
+
 		It("should collect errors from all failing goroutines without losing any", func() {
 			task := config.ScheduledTask{
 				Name:     "parallel-fail",

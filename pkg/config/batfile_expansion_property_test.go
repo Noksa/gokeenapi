@@ -43,7 +43,7 @@ var _ = Describe("Property: Bat-File Expansion Idempotency", func() {
 			configBytes, err := yaml.Marshal(&cfg)
 			Expect(err).NotTo(HaveOccurred())
 
-			err = os.WriteFile(configPath, configBytes, 0644)
+			err = os.WriteFile(configPath, configBytes, 0o600)
 			Expect(err).NotTo(HaveOccurred())
 
 			err = LoadConfig(configPath)
@@ -132,7 +132,7 @@ var _ = Describe("Property: Bat-URL Expansion Idempotency", func() {
 			configBytes, err := yaml.Marshal(&cfg)
 			Expect(err).NotTo(HaveOccurred())
 
-			err = os.WriteFile(configPath, configBytes, 0644)
+			err = os.WriteFile(configPath, configBytes, 0o600)
 			Expect(err).NotTo(HaveOccurred())
 
 			err = LoadConfig(configPath)
@@ -200,7 +200,7 @@ var _ = Describe("Property: Bat-File and Bat-URL Expansion Independence", func()
 			configPath1 := filepath.Join(tmpDir, "config1.yaml")
 			configBytes1, err := yaml.Marshal(&cfg1)
 			Expect(err).NotTo(HaveOccurred())
-			err = os.WriteFile(configPath1, configBytes1, 0644)
+			err = os.WriteFile(configPath1, configBytes1, 0o600)
 			Expect(err).NotTo(HaveOccurred())
 
 			err = LoadConfig(configPath1)
@@ -225,7 +225,7 @@ var _ = Describe("Property: Bat-File and Bat-URL Expansion Independence", func()
 			configPath2 := filepath.Join(tmpDir, "config2.yaml")
 			configBytes2, err := yaml.Marshal(&cfg2)
 			Expect(err).NotTo(HaveOccurred())
-			err = os.WriteFile(configPath2, configBytes2, 0644)
+			err = os.WriteFile(configPath2, configBytes2, 0o600)
 			Expect(err).NotTo(HaveOccurred())
 
 			err = LoadConfig(configPath2)
@@ -273,7 +273,7 @@ var _ = Describe("Property: YAML File Caching", func() {
 			configPath := filepath.Join(tmpDir, "config.yaml")
 			configBytes, err := yaml.Marshal(&cfg)
 			Expect(err).NotTo(HaveOccurred())
-			err = os.WriteFile(configPath, configBytes, 0644)
+			err = os.WriteFile(configPath, configBytes, 0o600)
 			Expect(err).NotTo(HaveOccurred())
 
 			err = LoadConfig(configPath)

@@ -48,7 +48,7 @@ var _ = Describe("Property: Bat-File Path Resolution Consistency", func() {
 			configBytes, err := yaml.Marshal(&cfg)
 			Expect(err).NotTo(HaveOccurred())
 
-			err = os.WriteFile(configPath, configBytes, 0644)
+			err = os.WriteFile(configPath, configBytes, 0o600)
 			Expect(err).NotTo(HaveOccurred())
 
 			originalWd, err := os.Getwd()
@@ -110,7 +110,7 @@ var _ = Describe("Property: Regular Bat-Files Resolved Relative to Config", func
 			configPath := filepath.Join(configDir, "config.yaml")
 			configBytes, err := yaml.Marshal(&cfg)
 			Expect(err).NotTo(HaveOccurred())
-			err = os.WriteFile(configPath, configBytes, 0644)
+			err = os.WriteFile(configPath, configBytes, 0o600)
 			Expect(err).NotTo(HaveOccurred())
 
 			err = LoadConfig(configPath)
@@ -165,7 +165,7 @@ var _ = Describe("Property: Regular Domain-Files Resolved Relative to Config", f
 			configPath := filepath.Join(configDir, "config.yaml")
 			configBytes, err := yaml.Marshal(&cfg)
 			Expect(err).NotTo(HaveOccurred())
-			err = os.WriteFile(configPath, configBytes, 0644)
+			err = os.WriteFile(configPath, configBytes, 0o600)
 			Expect(err).NotTo(HaveOccurred())
 
 			err = LoadConfig(configPath)
@@ -214,7 +214,7 @@ var _ = Describe("Property: Absolute Paths Preserved Unchanged", func() {
 			configPath := filepath.Join(configDir, "config.yaml")
 			configBytes, err := yaml.Marshal(&cfg)
 			Expect(err).NotTo(HaveOccurred())
-			err = os.WriteFile(configPath, configBytes, 0644)
+			err = os.WriteFile(configPath, configBytes, 0o600)
 			Expect(err).NotTo(HaveOccurred())
 
 			err = LoadConfig(configPath)
@@ -268,7 +268,7 @@ var _ = Describe("Property: Paths in YAML Lists Resolved Relative to YAML File",
 			configPath := filepath.Join(configDir, "config.yaml")
 			configBytes, err := yaml.Marshal(&cfg)
 			Expect(err).NotTo(HaveOccurred())
-			err = os.WriteFile(configPath, configBytes, 0644)
+			err = os.WriteFile(configPath, configBytes, 0o600)
 			Expect(err).NotTo(HaveOccurred())
 
 			err = LoadConfig(configPath)
@@ -322,7 +322,7 @@ var _ = Describe("Property: Mixed Absolute and Relative Paths", func() {
 			configPath := filepath.Join(configDir, "config.yaml")
 			configBytes, err := yaml.Marshal(&cfg)
 			Expect(err).NotTo(HaveOccurred())
-			err = os.WriteFile(configPath, configBytes, 0644)
+			err = os.WriteFile(configPath, configBytes, 0o600)
 			Expect(err).NotTo(HaveOccurred())
 
 			err = LoadConfig(configPath)

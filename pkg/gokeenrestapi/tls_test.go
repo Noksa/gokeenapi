@@ -2,6 +2,7 @@ package gokeenrestapi
 
 import (
 	"encoding/json"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -23,7 +24,7 @@ var _ = Describe("TLS skip-verify", func() {
 		urlClientOnce = sync.Once{}
 		// Create an HTTPS test server with a self-signed certificate.
 		// The /rci/show/version endpoint is the one Ping calls first.
-		tlsServer = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		tlsServer = httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			switch r.URL.Path {
 			case "/rci/show/version":
 				w.Header().Set("Content-Type", "application/json")
@@ -40,6 +41,8 @@ var _ = Describe("TLS skip-verify", func() {
 				w.WriteHeader(http.StatusOK)
 			}
 		}))
+		tlsServer.Config.ErrorLog = log.New(GinkgoWriter, "", 0)
+		tlsServer.StartTLS()
 	})
 
 	AfterEach(func() {
@@ -126,6 +129,8 @@ var _ = Describe("TLS skip-verify", func() {
 			client, err := Common.GetApiClient()
 			Expect(err).NotTo(HaveOccurred())
 			Expect(client).NotTo(BeNil())
+
+			client.SetLogger(restySpecLogger{})
 
 			_, err = client.R().Get("/rci/show/version")
 			Expect(err).To(HaveOccurred())

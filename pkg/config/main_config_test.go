@@ -28,7 +28,7 @@ logs:
 
 			tmpDir := GinkgoT().TempDir()
 			configPath := filepath.Join(tmpDir, "config.yaml")
-			Expect(os.WriteFile(configPath, []byte(configContent), 0644)).To(Succeed())
+			Expect(os.WriteFile(configPath, []byte(configContent), 0o600)).To(Succeed())
 
 			Expect(LoadConfig(configPath)).To(Succeed())
 			Expect(Cfg.Keenetic.URL).To(Equal("http://192.168.1.1"))
@@ -55,7 +55,7 @@ logs:
 routes:
   - interfaceId: "Wireguard0"
     bat-file: ["routes.bat"
-dns:`), 0644)).To(Succeed())
+dns:`), 0o600)).To(Succeed())
 
 			Expect(LoadConfig(configPath)).To(HaveOccurred())
 		})
@@ -82,7 +82,7 @@ dns:`), 0644)).To(Succeed())
 			Expect(os.WriteFile(configPath, []byte(`keenetic:
   url: "http://192.168.1.1"
   login: "admin"
-  password: "password"`), 0644)).To(Succeed())
+  password: "password"`), 0o600)).To(Succeed())
 
 			_ = os.Setenv("GOKEENAPI_CONFIG", configPath)
 			DeferCleanup(func() { _ = os.Unsetenv("GOKEENAPI_CONFIG") })
@@ -98,11 +98,11 @@ dns:`), 0644)).To(Succeed())
 			Expect(os.WriteFile(fromFlag, []byte(`keenetic:
   url: "http://192.168.1.1"
   login: "from-flag"
-  password: "password"`), 0644)).To(Succeed())
+  password: "password"`), 0o600)).To(Succeed())
 			Expect(os.WriteFile(fromEnv, []byte(`keenetic:
   url: "http://192.168.1.2"
   login: "from-env"
-  password: "password"`), 0644)).To(Succeed())
+  password: "password"`), 0o600)).To(Succeed())
 
 			_ = os.Setenv("GOKEENAPI_CONFIG", fromEnv)
 			DeferCleanup(func() { _ = os.Unsetenv("GOKEENAPI_CONFIG") })
@@ -121,7 +121,7 @@ dns:`), 0644)).To(Succeed())
 			Expect(os.WriteFile(configPath, []byte(`keenetic:
   url: "http://192.168.1.1"
   login: "admin"
-  password: "password"`), 0644)).To(Succeed())
+  password: "password"`), 0o600)).To(Succeed())
 
 			_ = os.Setenv("GOKEENAPI_KEENETIC_LOGIN", "env_admin")
 			_ = os.Setenv("GOKEENAPI_KEENETIC_PASSWORD", "env_password")
@@ -142,7 +142,7 @@ dns:`), 0644)).To(Succeed())
 			Expect(os.WriteFile(configPath, []byte(`keenetic:
   url: "http://192.168.1.1"
   login: "admin"
-  password: "password"`), 0644)).To(Succeed())
+  password: "password"`), 0o600)).To(Succeed())
 
 			_ = os.Setenv("GOKEENAPI_INSIDE_DOCKER", "true")
 			DeferCleanup(func() { _ = os.Unsetenv("GOKEENAPI_INSIDE_DOCKER") })
@@ -164,7 +164,7 @@ routes:
 dns:
   records:
     - domain: "test.local"
-      ip: ["192.168.1.100"]`), 0644)).To(Succeed())
+      ip: ["192.168.1.100"]`), 0o600)).To(Succeed())
 
 			Expect(LoadConfig(configPath)).To(Succeed())
 			Expect(Cfg.Routes).To(HaveLen(2))

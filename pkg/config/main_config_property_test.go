@@ -452,7 +452,7 @@ var _ = Describe("Property: Environment Variable Overrides", func() {
 			configBytes, err := yaml.Marshal(&cfg)
 			Expect(err).NotTo(HaveOccurred())
 
-			err = os.WriteFile(configPath, configBytes, 0644)
+			err = os.WriteFile(configPath, configBytes, 0o600)
 			Expect(err).NotTo(HaveOccurred())
 
 			err = os.Setenv("GOKEENAPI_KEENETIC_LOGIN", envLogin)
@@ -510,7 +510,7 @@ var _ = Describe("Property: Missing Required Fields", func() {
 			configBytes, err := yaml.Marshal(&cfg)
 			Expect(err).NotTo(HaveOccurred())
 
-			err = os.WriteFile(configPath, configBytes, 0644)
+			err = os.WriteFile(configPath, configBytes, 0o600)
 			Expect(err).NotTo(HaveOccurred())
 
 			_ = os.Unsetenv("GOKEENAPI_KEENETIC_LOGIN")

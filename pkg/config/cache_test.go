@@ -42,7 +42,7 @@ keenetic:
   password: pass
 cache:
   urlTtl: 10m
-`), 0644)
+`), 0o600)
 		Expect(err).NotTo(HaveOccurred())
 
 		Expect(LoadConfig(configPath)).To(Succeed())
@@ -59,7 +59,7 @@ keenetic:
   url: http://192.168.1.1
   login: admin
   password: pass
-`), 0644)
+`), 0o600)
 		Expect(err).NotTo(HaveOccurred())
 
 		Expect(LoadConfig(configPath)).To(Succeed())

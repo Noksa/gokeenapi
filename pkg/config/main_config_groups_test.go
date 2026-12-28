@@ -30,7 +30,7 @@ var _ = Describe("Groups Expansion", func() {
 dns:
   routes:
     groups: [shared/groups.yaml]
-`), 0644)).To(Succeed())
+`), 0o600)).To(Succeed())
 
 		Expect(LoadConfig(configPath)).To(Succeed())
 		Expect(Cfg.DNS.Routes.Groups).To(HaveLen(1))
@@ -72,7 +72,7 @@ dns:
 dns:
   routes:
     groups:
-      - common_groups.yaml`), 0644)).To(Succeed())
+      - common_groups.yaml`), 0o600)).To(Succeed())
 
 		Expect(LoadConfig(configPath)).To(Succeed())
 		Expect(Cfg.DNS.Routes.Groups).To(HaveLen(2))
@@ -108,7 +108,7 @@ dns:
       - name: local-only
         domain-file:
           - domains/local.txt
-        interfaceId: GigabitEthernet0`), 0644)).To(Succeed())
+        interfaceId: GigabitEthernet0`), 0o600)).To(Succeed())
 
 		Expect(LoadConfig(configPath)).To(Succeed())
 		Expect(Cfg.DNS.Routes.Groups).To(HaveLen(2))
@@ -140,7 +140,7 @@ dns:
       - name: work
         domain-file:
           - domains/work.txt
-        interfaceId: Wireguard0`), 0644)).To(Succeed())
+        interfaceId: Wireguard0`), 0o600)).To(Succeed())
 
 		Expect(LoadConfig(configPath)).To(Succeed())
 		Expect(Cfg.DNS.Routes.Groups).To(HaveLen(2))
@@ -165,7 +165,7 @@ dns:
       - name: my-group.yaml
         domain-file:
           - domains/test.txt
-        interfaceId: Wireguard0`), 0644)).To(Succeed())
+        interfaceId: Wireguard0`), 0o600)).To(Succeed())
 
 		Expect(LoadConfig(configPath)).To(Succeed())
 		Expect(Cfg.DNS.Routes.Groups).To(HaveLen(1))
@@ -205,7 +205,7 @@ dns:
 dns:
   routes:
     groups:
-      - common_groups.yaml`), 0644)).To(Succeed())
+      - common_groups.yaml`), 0o600)).To(Succeed())
 
 		Expect(LoadConfig(configPath)).To(Succeed())
 		Expect(Cfg.DNS.Routes.Groups).To(HaveLen(3))
@@ -252,7 +252,7 @@ dns:
   routes:
     groups:
       - file: common.yaml
-        interfaceId: Wireguard4`), 0644)).To(Succeed())
+        interfaceId: Wireguard4`), 0o600)).To(Succeed())
 
 		Expect(LoadConfig(configPath)).To(Succeed())
 		Expect(Cfg.DNS.Routes.Groups).To(HaveLen(2))
@@ -282,7 +282,7 @@ dns:
 dns:
   routes:
     groups:
-      - file: common.yaml`), 0644)).To(Succeed())
+      - file: common.yaml`), 0o600)).To(Succeed())
 
 		Expect(LoadConfig(configPath)).To(Succeed())
 		Expect(Cfg.DNS.Routes.Groups).To(HaveLen(1))

@@ -42,14 +42,9 @@ var _ = Describe("DeleteAllRoutes", func() {
 	})
 
 	It("should cancel when not forced and user declines", func() {
-		// Without --force, the command prompts for confirmation.
-		// When stdin is not a terminal (as in tests), confirmAction returns an error or false.
-		// This test verifies the command doesn't panic and handles non-interactive mode gracefully.
-		cmd := newDeleteAllRoutesCmd()
-		// Don't set force - let it try to prompt (will fail in non-interactive)
-		err := cmd.RunE(cmd, []string{})
-		// In non-interactive mode confirmAction returns an error reading stdin
+		output, err := captureOutput(newDeleteAllRoutesCmd(), nil)
 		Expect(err).To(HaveOccurred())
+		Expect(output).To(ContainSubstring("WARNING: This will delete ALL static routes."))
 	})
 
 	It("should delete all routes via single API call", func() {

@@ -43,7 +43,7 @@ Match what is already in `.github/workflows/ci.yml` unless you are intentionally
   with:
     version: v2.12
     args: --timeout=15m
-- uses: docker/setup-buildx-action@v3
+- uses: docker/setup-buildx-action@v4
 ```
 
 Pinning:
@@ -52,7 +52,7 @@ Pinning:
 - Go: semantic `1.26` (not `1.26.0`) so patch releases flow in
 - golangci-lint: pin the exact version used in CI (`v2.12`)
 
-`release.yml` currently uses `actions/checkout@v6` and `docker/build-push-action@v6`. Keep each workflow internally consistent; do not silently mix majors inside one file.
+`release.yml` currently uses `actions/checkout@v6` and `docker/build-push-action@v7`. Keep each workflow internally consistent; do not silently mix majors inside one file.
 
 ## Job Patterns
 
@@ -79,7 +79,7 @@ This action covers fmt/vet/linters from `.golangci.yml`. Local equivalent is `ma
 
 ```yaml
 - name: Setup Docker Buildx
-  uses: docker/setup-buildx-action@v3
+  uses: docker/setup-buildx-action@v4
 
 - name: Run tests
   run: make test-ci
@@ -150,7 +150,7 @@ Run `make lint` and `make test` (or `make test-ci`) before pushing.
 `release.yml` requires exactly one GitHub release draft for the tag, with notes and
 the exact tagged commit as its target. After that check, it builds
 `linux/darwin/windows` × `amd64/arm64` via `make binaries TARGET=os/arch` and
-pushes the multi-arch Docker image via `docker/build-push-action@v6`. Once both
+pushes the multi-arch Docker image via `docker/build-push-action@v7`. Once both
 jobs succeed, `scripts/publish_release.sh` uploads the six archives to the
 verified draft ID and publishes it with the existing title and notes.
 
