@@ -147,6 +147,8 @@ var _ = Describe("GetApiClient", func() {
 		Expect(getErr).NotTo(HaveOccurred())
 		Expect(client).NotTo(BeNil())
 
+		client.SetLogger(restySpecLogger{})
+
 		_, reqErr := Common.ExecuteGetSubPath("/rci/show/version")
 		Expect(reqErr).To(HaveOccurred())
 	})

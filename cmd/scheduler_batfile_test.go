@@ -34,7 +34,7 @@ routes:
     bat-file:
       - common-routes.yaml
       - /path/to/extra-route.bat
-`), 0644)).To(Succeed())
+`), 0o600)).To(Succeed())
 
 		schedulerConfigPath := writeTempFile(tmpDir, "scheduler.yaml", `tasks:
   - name: "Test task with expanded bat-files"
@@ -85,7 +85,7 @@ routes:
   - interfaceId: Wireguard0
     bat-file:
       - routes.yaml
-`), 0644)).To(Succeed())
+`), 0o600)).To(Succeed())
 
 		schedulerConfigPath := writeTempFile(tmpDir, "scheduler.yaml", `tasks:
   - name: "Test validation"
@@ -127,7 +127,7 @@ routes:
       - list1.yaml
       - list2.yaml
       - /path/to/direct.bat
-`), 0644)).To(Succeed())
+`), 0o600)).To(Succeed())
 
 		Expect(config.LoadConfig(routerConfigPath)).To(Succeed())
 		Expect(config.Cfg.Routes).To(HaveLen(1))

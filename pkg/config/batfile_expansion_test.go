@@ -26,7 +26,7 @@ routes:
   - interfaceId: "Wireguard0"
     bat-file:
       - "all-of-them.yaml"
-      - "/path/to/extra.bat"`), 0644)).To(Succeed())
+      - "/path/to/extra.bat"`), 0o600)).To(Succeed())
 
 			Expect(LoadConfig(configPath)).To(Succeed())
 			Expect(Cfg.Routes).To(HaveLen(1))
@@ -53,7 +53,7 @@ routes:
 routes:
   - interfaceId: "Wireguard0"
     bat-file:
-      - "`+batListPath+`"`), 0644)).To(Succeed())
+      - "`+batListPath+`"`), 0o600)).To(Succeed())
 
 			Expect(LoadConfig(configPath)).To(Succeed())
 			Expect(Cfg.Routes[0].BatFile).To(HaveLen(2))
@@ -70,7 +70,7 @@ routes:
 routes:
   - interfaceId: "Wireguard0"
     bat-file:
-      - "nonexistent.yaml"`), 0644)).To(Succeed())
+      - "nonexistent.yaml"`), 0o600)).To(Succeed())
 
 			err := LoadConfig(configPath)
 			Expect(err).To(HaveOccurred())
@@ -93,7 +93,7 @@ routes:
     bat-file:
       - "/direct/path/file1.bat"
       - "list.yaml"
-      - "/direct/path/file2.bat"`), 0644)).To(Succeed())
+      - "/direct/path/file2.bat"`), 0o600)).To(Succeed())
 
 			Expect(LoadConfig(configPath)).To(Succeed())
 			Expect(Cfg.Routes[0].BatFile).To(HaveLen(4))
@@ -114,7 +114,7 @@ routes:
 routes:
   - interfaceId: "Wireguard0"
     bat-file:
-      - "list.yml"`), 0644)).To(Succeed())
+      - "list.yml"`), 0o600)).To(Succeed())
 
 			Expect(LoadConfig(configPath)).To(Succeed())
 			Expect(Cfg.Routes[0].BatFile).To(HaveLen(2))
@@ -133,7 +133,7 @@ routes:
   - interfaceId: "Wireguard0"
     bat-file:
       - "empty.yaml"
-      - "/some/file.bat"`), 0644)).To(Succeed())
+      - "/some/file.bat"`), 0o600)).To(Succeed())
 
 			Expect(LoadConfig(configPath)).To(Succeed())
 			Expect(Cfg.Routes[0].BatFile).To(HaveLen(1))
@@ -153,7 +153,7 @@ routes:
 routes:
   - interfaceId: "Wireguard0"
     bat-file:
-      - "invalid.yaml"`), 0644)).To(Succeed())
+      - "invalid.yaml"`), 0o600)).To(Succeed())
 
 			Expect(LoadConfig(configPath)).To(Succeed())
 			Expect(Cfg.Routes[0].BatFile).To(BeEmpty())
@@ -179,7 +179,7 @@ routes:
 routes:
   - interfaceId: "Wireguard0"
     bat-file:
-      - "main.yaml"`), 0644)).To(Succeed())
+      - "main.yaml"`), 0o600)).To(Succeed())
 
 			Expect(LoadConfig(configPath)).To(Succeed())
 			Expect(Cfg.Routes[0].BatFile).To(HaveLen(3))
@@ -208,7 +208,7 @@ routes:
   - interfaceId: "Wireguard1"
     bat-file:
       - "list2.yaml"
-      - "/direct/file.bat"`), 0644)).To(Succeed())
+      - "/direct/file.bat"`), 0o600)).To(Succeed())
 
 			Expect(LoadConfig(configPath)).To(Succeed())
 			Expect(Cfg.Routes).To(HaveLen(2))

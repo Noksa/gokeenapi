@@ -62,10 +62,9 @@ var _ = Describe("DeleteAllDnsRouting", func() {
 	})
 
 	It("should cancel when not forced and user declines", func() {
-		cmd := newDeleteAllDnsRoutingCmd()
-		err := cmd.RunE(cmd, []string{})
-		// In non-interactive mode confirmAction returns an error reading stdin
+		output, err := captureOutput(newDeleteAllDnsRoutingCmd(), nil)
 		Expect(err).To(HaveOccurred())
+		Expect(output).To(ContainSubstring("WARNING: This will delete ALL DNS-routing groups."))
 	})
 
 	It("should succeed when router has no DNS-routing groups", func() {

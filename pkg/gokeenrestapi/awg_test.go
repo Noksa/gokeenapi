@@ -20,6 +20,7 @@ var _ = Describe("AWG", func() {
 
 	BeforeEach(func() {
 		server = SetupMockRouterForTest(
+			WithVersion("5.1.0"),
 			WithScInterfaces(map[string]MockScInterface{
 				"Wireguard0": {
 					Description: "Test WireGuard interface",
@@ -38,6 +39,13 @@ var _ = Describe("AWG", func() {
 				},
 			}),
 		)
+		previousVersion := gokeencache.GetRuntimeConfig().RouterInfo.Version
+		DeferCleanup(func() {
+			gokeencache.UpdateRuntimeConfig(func(runtime *config.Runtime) {
+				runtime.RouterInfo.Version = previousVersion
+			})
+		})
+		Expect(Common.Auth()).To(Succeed())
 	})
 
 	AfterEach(func() {
@@ -382,13 +390,20 @@ var _ = Describe("AWG AddInterface", func() {
 	})
 
 	It("uses base filename when name is empty", func() {
-		tmpDir := GinkgoT().TempDir()
-		confPath := filepath.Join(tmpDir, "myawg.conf")
-		Expect(os.WriteFile(confPath, []byte("[Interface]\nPrivateKey=abc\n"), 0644)).To(Succeed())
+		server := SetupMockRouterForTest()
+		DeferCleanup(server.Close)
+		DeferCleanup(CleanupTestConfig)
 
-		// Expect error from network/post since no handler, but name fallback executed
-		_, err := AwgConf.AddInterface(confPath, "")
-		Expect(err).To(HaveOccurred())
+		confPath := filepath.Join(GinkgoT().TempDir(), "myawg.conf")
+		Expect(os.WriteFile(confPath, []byte("[Interface]\nPrivateKey=abc\n"), 0o600)).To(Succeed())
+
+		created, err := AwgConf.AddInterface(confPath, "")
+		Expect(err).NotTo(HaveOccurred())
+		Expect(created.Created).NotTo(BeEmpty())
+
+		iface, err := Interface.GetInterfaceViaRciShowInterfaces(created.Created)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(iface.Description).To(Equal("myawg"))
 	})
 })
 
@@ -397,6 +412,7 @@ var _ = Describe("AWG DiffUpdate", func() {
 
 	BeforeEach(func() {
 		server = SetupMockRouterForTest(
+			WithVersion("5.1.0"),
 			WithScInterfaces(map[string]MockScInterface{
 				"Wireguard0": {
 					Description: "Test WireGuard",
@@ -415,6 +431,13 @@ var _ = Describe("AWG DiffUpdate", func() {
 				},
 			}),
 		)
+		previousVersion := gokeencache.GetRuntimeConfig().RouterInfo.Version
+		DeferCleanup(func() {
+			gokeencache.UpdateRuntimeConfig(func(runtime *config.Runtime) {
+				runtime.RouterInfo.Version = previousVersion
+			})
+		})
+		Expect(Common.Auth()).To(Succeed())
 	})
 
 	AfterEach(func() {
